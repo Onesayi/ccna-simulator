@@ -99,6 +99,8 @@ export class LabRun {
       // A saved Wi-Fi profile: the laptop joins on its own once the APs are up.
       if (d instanceof Pc && d.wifi && spec.wifi) d.wifi.profile = { ...spec.wifi };
       if (spec.config) configure(d, spec.config);
+      // Power-cycled with a break during boot: the router waits in ROMMON.
+      if (spec.rommon && d instanceof IosDevice) d.reload('power-on', { rommon: true });
     }
     // DHCP and SLAAC clients ask once the network is built and spanning tree has settled, as if just powered on.
     this.topology.converge();

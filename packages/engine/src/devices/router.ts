@@ -12,6 +12,7 @@ import {
   type DhcpMessage,
   type Frame,
   type IpPacket,
+  type TcpPacket,
   type OspfMessage,
   type UdpPacket,
 } from '../core/frames';
@@ -40,6 +41,14 @@ export class Router extends IosDevice {
   readonly ospf = new Map<number, OspfProcess>();
   readonly acls = new Map<string, Acl>();
   readonly dhcpServer = new DhcpServer();
+
+  /** `access-class <acl> in` on the VTY lines filters Telnet and SSH by source address. An ACL that does not exist permits all. */
+  protected override acceptsConnection(p: TcpPacket): boolean {
+    if (!super.acceptsConnection(p)) return false;
+    const name = this.mgmt.vty.accessClass;
+    const acl = name !== undefined && (p.dstPort === 22 || p.dstPort === 23) ? this.acls.get(name) : undefined;
+    return !acl || evaluateAcl(acl, p) === 'permit';
+  }
   readonly dhcpClients = new Map<Interface, DhcpClient>();
   readonly nat = new Nat({
     aclPermits: (name, p) => {

@@ -145,7 +145,8 @@ export class CliSession implements Shell, Session {
     }
     this.rommonLine = 1;
     if (d.inRommon) return d.bootText;
-    const out = [d.bootText, ...d.log];
+    const out = [...(d.shutdownNotice ? [d.shutdownNotice.trimStart()] : []), d.bootText, ...d.log];
+    d.shutdownNotice = undefined;
     const ready = (): string => {
       const done = '\nPress RETURN to get started!\n';
       if (!d.consoleLoginRequired) return done;

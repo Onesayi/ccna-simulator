@@ -46,6 +46,8 @@ export interface LabDeviceSpec {
   files?: Record<string, string>;
   /** PCs only: the DSCP value the PC marks its own traffic with (a softphone marks EF, 46). */
   dscp?: number;
+  /** Routers only: the device starts stopped in ROMMON, as if power-cycled with a break during boot. */
+  rommon?: boolean;
   /** PCs only: traffic generator flows, as typed after `traffic add` ("VOICE 172.16.0.10 rate 240 udp 16384 size 200"). */
   flows?: string[];
 }
@@ -66,7 +68,8 @@ export type Check =
   /** An exact `address`, or any usable host address inside `network`. */
   | { type: 'interfaceIp'; device: string; interface: string; prefix: number; address?: string; network?: string }
   | { type: 'defaultGateway'; device: string; address: string }
-  | { type: 'vlan'; device: string; id: number; name?: string }
+  /** The VLAN exists (optionally with this name); with `absent`, it does not. */
+  | { type: 'vlan'; device: string; id: number; name?: string; absent?: boolean }
   | { type: 'accessVlan'; device: string; interface: string; vlan: number }
   /** `allowed` must match the allowed VLAN list exactly. */
   | { type: 'trunk'; device: string; interface: string; nativeVlan?: number; allowed?: number[] }
@@ -200,17 +203,30 @@ export type Check =
   | { type: 'rogueRa'; from: string; victim: string; expect: 'blocked' | 'accepted' }
   /** A file on the server, optionally containing this text and uploaded with this protocol. */
   | { type: 'fileOnServer'; device: string; file: string; contains?: string; via?: 'tftp' | 'ftp' | 'scp' | 'sftp' }
-  /** The configuration has been saved to startup-config, optionally containing this text. */
-  | { type: 'startupConfig'; device: string; contains?: string }
+  /** The configuration has been saved to startup-config, optionally containing this text. With `absent`, NVRAM is empty. */
+  | { type: 'startupConfig'; device: string; contains?: string; absent?: boolean }
+  /** The device has reloaded since the lab started, optionally booting with its startup-config (not blank). */
+  | { type: 'reloaded'; device: string; withConfig?: boolean }
+  /** A `reload in`/`reload at` is pending (`scheduled: true`) or not. */
+  | { type: 'reloadScheduled'; device: string; scheduled: boolean }
+  /** The configuration register the next boot will use. */
+  | { type: 'configRegister'; device: string; value: number }
+  /** The enable secret is this password. */
+  | { type: 'enableSecretIs'; device: string; password: string }
   /** A policy map attached to the interface in this direction. */
   | { type: 'servicePolicy'; device: string; interface: string; direction: 'input' | 'output'; policy: string }
   /** A class in a policy map, optionally marking this DSCP, with a priority queue, a bandwidth guarantee or a policer. */
-  | { type: 'qosClass'; device: string; policy: string; class: string; setDscp?: number; priority?: boolean; bandwidth?: boolean; police?: boolean; shape?: boolean; child?: string }
+  | { type: 'qosClass'; device: string; policy: string; class: string; setDscp?: number; priority?: boolean; bandwidth?: boolean; police?: boolean; shape?: boolean; child?: string; wred?: 'dscp' | 'precedence' }
   /**
    * Runs the traffic generator (every host's flows, 10 seconds) and checks one flow's result:
    * loss at most `maxLossPct`, and with `voice`, good voice quality (loss, delay and jitter).
    */
-  | { type: 'trafficFlow'; from: string; flow: string; maxLossPct?: number; voice?: boolean }
+  | { type: 'trafficFlow'; from: string; flow: string; maxLossPct?: number; voice?: boolean; minDeliveredKbps?: number }
+  /**
+   * Runs the traffic generator and checks TCP global synchronization: of the back-off events, at
+   * most `maxPct` percent hit every TCP flow at once.
+   */
+  | { type: 'tcpSync'; from: string; maxPct: number; seconds?: number }
   /** `mls qos` on the switch, and with `interface`, that port's trust state. */
   | { type: 'qosTrust'; device: string; interface?: string; trust?: 'dscp' | 'cos' | 'none' }
   /** Pings from `from` to `to` arrive carrying this DSCP value. */
@@ -233,7 +249,7 @@ export type Check =
 export type CheckType = Check['type'];
 
 /** Checks that send traffic. They change ARP and MAC tables, so they run on demand, not live. */
-export const PROBE_CHECKS: CheckType[] = ['ping', 'traceroute', 'connect', 'remoteLogin', 'arpSpoof', 'aaaLogin', 'snmpQuery', 'stormProbe', 'rogueRa', 'dscpReceived', 'dnsResolve', 'trafficFlow'];
+export const PROBE_CHECKS: CheckType[] = ['ping', 'traceroute', 'connect', 'remoteLogin', 'arpSpoof', 'aaaLogin', 'snmpQuery', 'stormProbe', 'rogueRa', 'dscpReceived', 'dnsResolve', 'trafficFlow', 'tcpSync'];
 
 export interface Objective {
   text: string;

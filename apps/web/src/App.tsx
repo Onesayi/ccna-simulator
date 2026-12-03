@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { WirelessController, findLab } from '@ccna-sim/engine';
+import { Router, WirelessController, findLab } from '@ccna-sim/engine';
 import { TopologyCanvas } from './components/TopologyCanvas';
 import { DeviceTerminal } from './components/DeviceTerminal';
 import { LabCatalog } from './components/LabCatalog';
@@ -26,11 +26,17 @@ function go(hash: string) {
 
 export function App() {
   // Subscribing to `version` re-renders the header and console bar after CLI changes (hostname etc).
-  const { topology, selectedId, error, capture, addDevice, removeDevice, loadDemo, clear, openCapture, closeCapture } = useNetwork();
+  const { topology, selectedId, error, capture, addDevice, removeDevice, loadDemo, clear, openCapture, closeCapture, sendBreak } = useNetwork();
   useNetwork((s) => s.version);
   const { run, start, exit } = useStudy();
   const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
   const [gui, setGui] = useState(false);
+
+  // The simulated clock follows the wall clock, so `reload in 1` really reloads a minute later.
+  useEffect(() => {
+    const timer = window.setInterval(() => useNetwork.getState().tick(1000), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const onHash = () => setRoute(parseHash(window.location.hash));
@@ -128,6 +134,11 @@ export function App() {
                   {selected instanceof WirelessController && (
                     <button aria-pressed={gui} onClick={() => setGui(!gui)}>
                       {gui ? 'CLI' : 'Web GUI'}
+                    </button>
+                  )}
+                  {selected instanceof Router && (
+                    <button title="Ctrl+Break: within a minute of a reload, stops the boot in ROMMON" onClick={sendBreak}>
+                      Send Break
                     </button>
                   )}
                   {!inLab && <button onClick={() => removeDevice(selected.id)}>Delete device</button>}

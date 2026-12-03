@@ -14,24 +14,29 @@ export function Inline({ text }: { text: string }) {
   );
 }
 
-/** Paragraphs separated by blank lines, with "- " lines rendered as a bullet list. */
+/** Paragraphs separated by blank lines, with "- " lines as a bullet list and "1. " lines as a numbered list. */
 export function RichText({ text }: { text: string }) {
   const blocks: ReactNode[] = [];
   text.split(/\n\s*\n/).forEach((block, b) => {
     const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
-    const bullets = lines.filter((l) => l.startsWith('- '));
-    const prose = lines.filter((l) => !l.startsWith('- '));
-    if (prose.length) blocks.push(<p key={`p${b}`}><Inline text={prose.join(' ')} /></p>);
-    if (bullets.length)
-      blocks.push(
-        <ul key={`u${b}`}>
-          {bullets.map((l, i) => (
-            <li key={i}>
-              <Inline text={l.slice(2)} />
-            </li>
-          ))}
-        </ul>,
-      );
+    const kind = (l: string) => (l.startsWith('- ') ? 'ul' : /^\d+\.\s/.test(l) ? 'ol' : 'p');
+    // Consecutive lines of the same kind form one paragraph or list, in the order written.
+    const runs: { kind: 'ul' | 'ol' | 'p'; lines: string[] }[] = [];
+    for (const l of lines) {
+      const k = kind(l);
+      if (runs.at(-1)?.kind === k) runs.at(-1)!.lines.push(l);
+      else runs.push({ kind: k, lines: [l] });
+    }
+    runs.forEach((run, r) => {
+      const key = `${b}.${r}`;
+      if (run.kind === 'p') return void blocks.push(<p key={key}><Inline text={run.lines.join(' ')} /></p>);
+      const items = run.lines.map((l, i) => (
+        <li key={i}>
+          <Inline text={l.replace(/^(- |\d+\.\s+)/, '')} />
+        </li>
+      ));
+      blocks.push(run.kind === 'ul' ? <ul key={key}>{items}</ul> : <ol key={key} start={Number(/^\d+/.exec(run.lines[0]!)![0])}>{items}</ol>);
+    });
   });
   return <>{blocks}</>;
 }

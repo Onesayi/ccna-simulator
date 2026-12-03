@@ -108,6 +108,8 @@ export abstract class IosDevice extends IpDevice {
   /** Why the device last restarted, as `show version` reports it. */
   lastReloadReason = 'power-on';
   /** `reload in` / `reload at`: when the device will restart, who asked, and why. */
+  /** What the console printed as a scheduled reload went off, shown before the boot. */
+  shutdownNotice?: string;
   scheduledReload?: ScheduledReload;
   /** True while the device sits in ROMMON after a break during boot (routers only). */
   inRommon = false;
@@ -426,7 +428,9 @@ export abstract class IosDevice extends IpDevice {
   override runTimers(): boolean {
     const due = this.scheduledReload;
     if (!due || this.now < due.at) return false;
-    this.reload('Reload Command');
+    const reason = due.reason ?? 'Reload Command';
+    this.reload(reason);
+    this.shutdownNotice = `\n\n***\n*** --- SHUTDOWN NOW ---\n***\n\n%SYS-5-RELOAD: Reload requested by ${due.by}. Reload Reason: ${reason}.`;
     return true;
   }
 
@@ -477,6 +481,8 @@ export abstract class IosDevice extends IpDevice {
     this.lastReloadReason = reason;
     restore();
     if (rommon) {
+      // ROMMON has no hostname; keep the old one so the device is still recognisable on the canvas.
+      this.hostname = oldName;
       this.inRommon = true;
       for (const i of this.interfaces) i.adminUp = false;
       this.bootText = ROMMON_BANNER;

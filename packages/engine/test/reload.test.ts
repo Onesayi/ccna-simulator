@@ -179,7 +179,9 @@ describe('scheduled reloads', () => {
     expect(n.r1.bootCount).toBe(1);
     expect(n.r1.iface('g0/1').adminUp).toBe(true);
     expect(n.r2.routingTable().some((r) => r.network === '192.168.1.0')).toBe(true);
-    expect(run('')).toContain('Press RETURN to get started!');
+    const boot = run('');
+    expect(boot).toMatch(/^\*\*\*\n\*\*\* --- SHUTDOWN NOW ---\n\*\*\*\n\n%SYS-5-RELOAD: Reload requested by console\. Reload Reason: safety net\.\n/);
+    expect(boot).toContain('Press RETURN to get started!');
   });
 
   it('declining the confirmation schedules nothing', () => {
@@ -319,5 +321,23 @@ describe('switch reloads and vlan.dat', () => {
     expect(port.errDisabled).toBe('bpduguard');
     n.t.advance(25_000);
     expect(port.errDisabled).toBeUndefined();
+  });
+});
+
+describe('VTY access-class', () => {
+  it('refuses Telnet from sources the ACL denies, and is saved with the lines', () => {
+    const { r1, pc } = net();
+    ios(r1, 'conf t\nline vty 0 4\npassword cisco\nlogin\naccess-class ADMIN in');
+    const shell = new PcShell(pc);
+    // An access class that names a missing ACL lets everyone in, as on IOS.
+    expect(shell.execute('telnet 192.168.1.1')).toContain('User Access Verification');
+    shell.execute('cisco');
+    shell.execute('exit');
+    ios(r1, 'conf t\nip access-list standard ADMIN\npermit host 192.168.1.99');
+    expect(shell.execute('telnet 192.168.1.1')).toContain('% Connection refused by remote host');
+    expect(ios(r1, 'show running-config')).toContain('line vty 0 4\n password cisco\n login\n access-class ADMIN in');
+    expect(console(r1)('conf t', 'line con 0', 'access-class ADMIN in')).toContain('% Invalid input');
+    ios(r1, 'conf t\nline vty 0 4\nno access-class ADMIN in');
+    expect(shell.execute('telnet 192.168.1.1')).toContain('User Access Verification');
   });
 });

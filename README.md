@@ -26,7 +26,7 @@ The **Labs** tab has 71 hands-on labs covering all five domains of the CCNA 200-
 
 ![The lab catalog grouped by blueprint domain, with progress saved in the browser](docs/img/catalog.png)
 
-- **Automatic checking.** Each objective is a check run against the live engine state: VLANs, access and trunk ports, sub-interfaces, SVIs, addresses, gateways, routes in the routing table, configured floating statics, OSPF neighbors, router IDs and DR/BDR roles, DHCP pools and leases, NAT and ACL placement, IPv6 addresses and routes, spanning-tree roots and port roles, PortFast and BPDU guard, EtherChannel bundles, port security and secure MACs, HSRP, VRRP and GLBP roles, storm-control levels, RA guard policies, QoS policies and trust states, traffic generator results (loss and voice quality under congestion), saved configs and backups on the server, DHCP snooping trust and bindings, SSH and VTY settings, AAA method lists and logins, SNMP communities, users and traps, RESTCONF responses, WLANs, AP joins and wireless clients, NTP sync and time zones, CDP and LLDP neighbors, and real traffic: pings, traceroutes, TCP connections, DSCP markings on arrival, broadcast storms and rogue router advertisements. Configuration checks update as you type; traffic checks run when you press *Check my work*. A failed check says what it saw ("Gi0/1 is in VLAN 1"), not the answer.
+- **Automatic checking.** Each objective is a check run against the live engine state: VLANs, access and trunk ports, sub-interfaces, SVIs, addresses, gateways, routes in the routing table, configured floating statics, OSPF neighbors, router IDs and DR/BDR roles, DHCP pools and leases, NAT and ACL placement, IPv6 addresses and routes, spanning-tree roots and port roles, PortFast and BPDU guard, EtherChannel bundles, port security and secure MACs, HSRP, VRRP and GLBP roles, storm-control levels, RA guard policies, QoS policies and trust states, traffic generator results (loss and voice quality under congestion), saved configs and backups on the server, reloads, configuration registers and scheduled reloads, TCP global synchronization, DHCP snooping trust and bindings, SSH and VTY settings, AAA method lists and logins, SNMP communities, users and traps, RESTCONF responses, WLANs, AP joins and wireless clients, NTP sync and time zones, CDP and LLDP neighbors, and real traffic: pings, traceroutes, TCP connections, DSCP markings on arrival, broadcast storms and rogue router advertisements. Configuration checks update as you type; traffic checks run when you press *Check my work*. A failed check says what it saw ("Gi0/1 is in VLAN 1"), not the answer.
 - **Hints, quizzes and solutions.** Objectives carry optional hints, labs include multiple-choice questions on the theory behind them, and every lab has a model answer you can reveal.
 - **Progress tracking.** Completion, checks and hints used are saved in your browser, and the catalog shows progress per blueprint domain.
 - **Shareable links.** Each lab has its own URL, such as `#/labs/floating-static`.
@@ -35,7 +35,7 @@ The **Labs** tab has 71 hands-on labs covering all five domains of the CCNA 200-
 
 ### Practice exam
 
-The **Exam** tab runs timed multiple-choice exams from a bank of 191 original questions written from the v2.0 exam topics. Questions are drawn in the blueprint's proportions (25/25/20/20/10 across the five domains) at the real exam's pace of 72 seconds a question.
+The **Exam** tab runs timed multiple-choice exams from a bank of 200 original questions written from the v2.0 exam topics. Questions are drawn in the blueprint's proportions (25/25/20/20/10 across the five domains) at the real exam's pace of 72 seconds a question.
 
 - **Three lengths, or one domain.** A 20-question quick exam, a 50-question half exam or a full 100-question, 120-minute exam, mixed or limited to one domain.
 - **Exam-style navigation.** Flag questions for review, jump around with the question grid, and pick up where you left off after a reload. The exam is marked when time runs out.
@@ -45,7 +45,7 @@ The **Exam** tab runs timed multiple-choice exams from a bank of 191 original qu
 ![Practice exam results: score out of 1000, a breakdown by domain, labs to practise and a review of missed questions](docs/img/exam-results.png)
 
 <details>
-<summary>All 71 labs</summary>
+<summary>All 77 labs</summary>
 
 | Lab | Blueprint |
 | --- | --- |
@@ -98,14 +98,20 @@ The **Exam** tab runs timed multiple-choice exams from a bank of 191 original qu
 | Keep calls clear on a congested WAN | 4.0 (QoS) |
 | Shape to the provider's contract | 4.0 (QoS) |
 | Calls still break up with QoS on (troubleshooting) | 4.0 (QoS) |
+| TCP backs off, UDP does not | 4.0 (QoS), 1.6 |
+| Break TCP global synchronization with WRED | 4.0 (QoS), 1.6 |
 | Build a WPA2-Personal WLAN | 1.5, 1.6 |
 | Help an AP find its controller (troubleshooting) | 1.5, 1.7 |
 | Plan the channels (troubleshooting) | 1.5 |
 | WPA2-Enterprise for staff, WPA3 for guests | 1.5, 1.6, 4.1 |
 | Connected, but no network (troubleshooting) | 1.5, 1.6, 2.1 |
 | Manage a switch over SSH only | 4.1 |
+| Make the configuration survive a reload | 4.2, 1.1 |
 | Back up the configurations | 4.2 |
 | Restore the branch router from its FTP backup (troubleshooting) | 4.2, 5.6 |
+| Reset a used switch to factory defaults | 4.2, 2.1 |
+| Recover a router with a lost enable secret | 4.2, 4.1 |
+| Use reload in as a safety net | 4.2, 4.1 |
 | Central logins with TACACS+ | 4.1 |
 | RADIUS logins that never work (troubleshooting) | 4.1 |
 | Read the logs (troubleshooting) | 5.6 |
@@ -138,8 +144,9 @@ The **Exam** tab runs timed multiple-choice exams from a bank of 191 original qu
 - **HSRP**: versions 1 and 2, priority, preemption, interface tracking, the virtual MAC answering ARP, state changes in the log, and `show standby [brief]`.
 - **VRRP and GLBP**: VRRP masters and backups with default preemption and address owners, and GLBP with an active virtual gateway handing out up to four virtual MACs (round-robin, weighted or host-dependent), with `show vrrp [brief]` and `show glbp [brief]`.
 - **Storm control and RA guard**: broadcast, multicast and unicast thresholds (percent or pps) with drop, trap or shutdown actions and errdisable recovery; IPv6 RA guard policies with host and router roles. PCs have `flood` and `fake_router6` to test them.
-- **QoS**: DSCP marking on hosts, class maps and policy maps (marking, policing, priority, bandwidth, shaping, fair-queue, WRED, queue limits, hierarchical policies) with `service-policy` and `show policy-map interface`, and `mls qos` trust boundaries on switches. Links really congest: `speed 10|100|1000` sets what a router port can send, and a traffic generator on PCs and servers (`traffic add VOICE 172.16.0.10 rate 240 dscp ef`, then `traffic run`) loads the network and reports each flow's throughput, loss, delay and jitter, with drops and queue depths in `show policy-map interface` and `show interfaces`.
+- **QoS**: DSCP marking on hosts, class maps and policy maps (marking, policing, priority, bandwidth, shaping, fair-queue, WRED, queue limits, hierarchical policies) with `service-policy` and `show policy-map interface`, and `mls qos` trust boundaries on switches. Links really congest: `speed 10|100|1000` sets what a router port can send, and a traffic generator on PCs and servers (`traffic add VOICE 172.16.0.10 rate 240 dscp ef`, then `traffic run`) loads the network and reports each flow's throughput, loss, delay and jitter. TCP flows run a congestion window that halves on loss, so UDP crowds them out of a FIFO queue and tail drop synchronizes them, which WRED breaks up; with drops and queue depths in `show policy-map interface` and `show interfaces`.
 - **File transfer**: `copy` between running-config, startup-config, flash and TFTP, FTP, SCP or SFTP servers with the IOS prompts and URLs, `ip ftp username/password`, `dir flash:` and `show startup-config`; the Linux server runs the file services.
+- **Reload and boot**: `reload` boots from the startup-config (asking to save unsaved changes), `reload in`/`reload at`/`reload cancel`/`show reload`, `show version`, `erase startup-config`, `vlan.dat` on switches, `boot system`, the configuration register, and ROMMON with Ctrl+Break for password recovery (`confreg 0x2142`). The clock runs in real time, so scheduled reloads and errdisable recovery happen while you watch.
 - **DNS**: a BIND-style DNS server on the Linux server (zone files with A, AAAA, CNAME, MX, NS, PTR and SOA records, `named-checkzone`, `rndc reload` and a query log), Windows `nslookup` (including `-type=` and reverse lookups) and ping, tracert, telnet, ssh and curl by name on PCs, DNS servers and suffixes from DHCP, and on IOS `ip domain lookup`, `ip name-server`, `ip domain name`, `ip host`, `ip dns server` (with forwarding), `show hosts` and `clear host`, including the "Translating..." pause after a mistyped command.
 - **DHCP snooping**: trusted and untrusted ports, per-VLAN enablement, option 82 insertion, the binding table, and drops logged for rogue servers and spoofed client MACs.
 - **Dynamic ARP Inspection**: per-VLAN ARP inspection against the snooping bindings, trusted ports, ARP ACLs for static hosts, optional src-mac/dst-mac/IP validation, rate limiting with err-disable, and `show ip arp inspection`.
@@ -246,7 +253,7 @@ Add the lab's id to the order in `catalog/index.ts` and `npm test` will prove it
 
 ## Roadmap
 
-Delivered so far: IPv6, Rapid PVST+, FHRP, EtherChannel, port security, DHCP snooping, Dynamic ARP Inspection, IP Source Guard, NTP, SSH, AAA, SNMP, RESTCONF, NETCONF, Ansible, wireless, the packet capture panel, VRRP/GLBP, storm control, RA guard, QoS (with real congestion), file transfer, the practice exam, Tab completion and DNS. Next up: reload. See [docs/design.md](docs/design.md).
+Delivered so far: IPv6, Rapid PVST+, FHRP, EtherChannel, port security, DHCP snooping, Dynamic ARP Inspection, IP Source Guard, NTP, SSH, AAA, SNMP, RESTCONF, NETCONF, Ansible, wireless, the packet capture panel, VRRP/GLBP, storm control, RA guard, QoS (with real congestion), file transfer, the practice exam, Tab completion, DNS, reload with ROMMON password recovery, and TCP congestion control in the traffic generator. See [docs/design.md](docs/design.md) for what is simplified.
 
 ## License
 

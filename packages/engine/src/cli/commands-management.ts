@@ -164,6 +164,16 @@ export const MANAGEMENT_COMMANDS: Command[] = [
   } },
   { syntax: 'login local', modes: ['config-line'], help: 'Ask for a username and password from the local user database', run: (s) => void (line(s).login = 'local') },
   { syntax: 'no login', modes: ['config-line'], help: 'No login at all (anyone gets in)', run: (s) => void (line(s).login = 'none') },
+  {
+    syntax: 'access-class <acl> in',
+    modes: ['config-line'],
+    help: 'Filter incoming VTY connections with an IP access list',
+    run: (s, [acl]) => {
+      if (s.device.kind !== 'router' || line(s) !== requireIos(s).mgmt.vty) throw new Error(INVALID);
+      line(s).accessClass = acl!;
+    },
+  },
+  { syntax: 'no access-class <acl> in', modes: ['config-line'], help: 'Remove the VTY access class', run: (s) => void (line(s).accessClass = undefined) },
   { syntax: 'transport input <list...>', modes: ['config-line'], help: 'ssh | telnet | all | none', choices: ['ssh', 'telnet', 'all', 'none'], run: (s, [list]) => void (line(s).transport = transports(list!)) },
   { syntax: 'exec-timeout <minutes>', modes: ['config-line'], help: 'Log idle sessions out', run: (s, [m]) => void (line(s).execTimeout = [int(m, 0, 35791), 0]) },
   { syntax: 'exec-timeout <minutes> <seconds>', modes: ['config-line'], help: 'Log idle sessions out', run: (s, [m, sec]) => void (line(s).execTimeout = [int(m, 0, 35791), int(sec, 0, 2147483)]) },

@@ -55,7 +55,8 @@ function devices(r1: string, r2: string, phoneFlows: string[], pcFlows: string[]
 }
 
 const VOICE = 'VOICE 172.16.0.10 rate 240 udp 16384 size 200';
-const OFFICE = ['CRM 172.16.0.10 rate 2000 dscp af21 tcp 443', 'BACKUP 172.16.0.10 rate 12000 tcp 445'];
+/** CRM is TCP and backs off when it loses packets; BACKUP is a UDP replication stream (like Aspera FASP) that does not. */
+const OFFICE = ['CRM 172.16.0.10 rate 2000 dscp af21 tcp 443', 'BACKUP 172.16.0.10 rate 12000 udp 33001'];
 
 const WAN_QOS = `class-map match-any VOICE
   match dscp ef
@@ -82,10 +83,10 @@ export const qosCongestionLabs: LabDefinition[] = [
     briefing: `The WAN link between R1 and R2 runs at **10 Mbps** (\`speed 10\`). Three flows share it, and they are already set up on the hosts (type \`traffic\` on PHONE or PC2 to list them):
 
 - **VOICE** from PHONE: three calls, 240 kbps, marked EF
-- **CRM** from PC2: the business app, 2 Mbps, marked AF21
-- **BACKUP** from PC2: a file backup, 12 Mbps, unmarked
+- **CRM** from PC2: the business app, 2 Mbps over TCP, marked AF21. TCP slows down when it loses packets.
+- **BACKUP** from PC2: offsite replication over UDP, 12 Mbps, unmarked. UDP never slows down.
 
-1. On PHONE, run \`traffic run\`. The link is offered 14.2 Mbps, so its FIFO queue overflows and every flow loses the same share. On R1, \`show interfaces g0/1\` shows the **txload** and the **output drops**.
+1. On PHONE, run \`traffic run\`. The backup alone is more than the link can carry, so the FIFO queue stays full: voice loses packets, and CRM keeps halving its TCP window and crawls. On R1, \`show interfaces g0/1\` shows the **txload** and the **output drops**.
 2. On R1, build class maps **VOICE** (\`match dscp ef\`) and **CRM** (\`match dscp af21\`).
 3. Build policy map **WAN-QOS**: class VOICE \`priority 1000\` (LLQ), class CRM \`bandwidth 3000\` (CBWFQ), class class-default \`fair-queue\`.
 4. Attach it outbound on Gi0/1, run the traffic again, and read \`show policy-map interface g0/1\`.`,
@@ -167,7 +168,7 @@ export const qosCongestionLabs: LabDefinition[] = [
     briefing: `The branch buys **5 Mbps** from its provider, delivered on a 1 Gbps Ethernet hand-off. R2 plays the provider: it polices everything arriving on Gi0/1 to 5 Mbps (\`show policy-map interface g0/1\` on R2). The flows are already set up:
 
 - **VOICE** from PHONE: 160 kbps, marked EF
-- **DATA** from PC2: 8 Mbps in bursts, 100 ms on and 100 ms off (4 Mbps on average)
+- **DATA** from PC2: video uploads over UDP, 8 Mbps in bursts, 100 ms on and 100 ms off (4 Mbps on average). UDP does not slow down when the provider drops it.
 
 On average the branch stays under its contract, but each burst is far over it, and the provider's policer drops whatever is over, voice included.
 
@@ -185,7 +186,7 @@ On average the branch stays under its contract, but each burst is far over it, a
           int g0/1
           service-policy input ISP-CIR`),
         ['VOICE 172.16.0.10 rate 160 udp 16384 size 200'],
-        ['DATA 172.16.0.10 rate 8000 tcp 445 burst 100 100'],
+        ['DATA 172.16.0.10 rate 8000 udp 5004 burst 100 100'],
       ),
       links: LINKS,
     },
@@ -337,5 +338,176 @@ There are two faults. Fix them without removing QoS from either device.`,
         end`,
     },
     debrief: 'A priority queue only helps the traffic that reaches it. Classification depends on the marking surviving every hop (trust boundaries on switches) and on the class map matching the right value. When QoS seems not to work, read the per-class packet counters first: they show where traffic really goes.',
+  },
+  {
+    id: 'qos-tcp-vs-udp',
+    title: 'TCP backs off, UDP does not',
+    domain: '4.0',
+    blueprint: ['4.0', '1.6'],
+    kind: 'guided',
+    difficulty: 3,
+    summary: 'A UDP camera stream takes the WAN link and a TCP download starves. See why, then share the link fairly with fair-queue.',
+    briefing: `The WAN link between R1 and R2 runs at **10 Mbps**. Two flows from the branch to the server compete for it:
+
+- **CCTV** from CAM: a video stream over **UDP**, 9 Mbps. UDP has no acknowledgements and no window: the camera sends at 9 Mbps whatever happens to its packets.
+- **WEB** from PC2: a download over **TCP**, which wants up to 8 Mbps. TCP grows its **congestion window** until packets are lost, then halves it.
+
+1. On PC2, run \`traffic run\`. The FIFO queue on R1 overflows, and every drop that hits WEB makes TCP halve its window. CCTV never slows, so WEB ends up with about 1 Mbps. The report counts how many times the window was halved.
+2. On R1, build policy map **FAIR** with class class-default \`fair-queue\`. Flow-based fair queuing gives each conversation its own queue, so a flow that floods the link only overflows its own queue.
+3. Attach it outbound on Gi0/1 and run the traffic again: WEB should get about half the link.`,
+    addressing: [
+      { device: 'CAM', interface: 'Eth0', address: '192.168.1.10/24', gateway: '192.168.1.1', note: 'IP camera, UDP' },
+      { device: 'PC2', interface: 'Eth0', address: '192.168.1.20/24', gateway: '192.168.1.1' },
+      { device: 'R1', interface: 'Gi0/0', address: '192.168.1.1/24', note: 'LAN' },
+      { device: 'R1', interface: 'Gi0/1', address: '10.0.0.1/30', note: 'WAN, speed 10 (Mbps)' },
+      { device: 'R2', interface: 'Gi0/1', address: '10.0.0.2/30', note: 'WAN, speed 10 (Mbps)' },
+      { device: 'SRV', interface: 'Eth0', address: '172.16.0.10/24', gateway: '172.16.0.1' },
+    ],
+    topology: {
+      devices: [
+        { hostname: 'CAM', kind: 'pc', at: [0, 320], ip: '192.168.1.10/24', gateway: '192.168.1.1', flows: ['CCTV 172.16.0.10 rate 9000 udp 5000 size 1200'] },
+        { hostname: 'PC2', kind: 'pc', at: [200, 320], ip: '192.168.1.20/24', gateway: '192.168.1.1', flows: ['WEB 172.16.0.10 rate 8000 tcp 443'] },
+        { hostname: 'SW1', kind: 'switch', at: [100, 170] },
+        { hostname: 'R1', kind: 'router', at: [100, 20], config: r1Base('speed 10') },
+        { hostname: 'R2', kind: 'router', at: [380, 20], config: r2Base('int g0/1\nspeed 10') },
+        { hostname: 'SRV', kind: 'pc', at: [560, 20], ip: '172.16.0.10/24', gateway: '172.16.0.1' },
+      ],
+      links: [
+        ['CAM Eth0', 'SW1 Gi0/1'],
+        ['PC2 Eth0', 'SW1 Gi0/2'],
+        ['R1 Gi0/0', 'SW1 Gi0/8'],
+        ['R1 Gi0/1', 'R2 Gi0/1'],
+        ['SRV Eth0', 'R2 Gi0/0'],
+      ],
+    },
+    objectives: [
+      { text: 'Policy map FAIR fair-queues class-default', check: { type: 'qosClass', device: 'R1', policy: 'FAIR', class: 'class-default' }, hint: '`policy-map FAIR`, `class class-default`, `fair-queue`.' },
+      { text: 'FAIR is applied outbound on Gi0/1', check: { type: 'servicePolicy', device: 'R1', interface: 'Gi0/1', direction: 'output', policy: 'FAIR' } },
+      {
+        text: 'The TCP download gets at least 4 Mbps',
+        check: { type: 'trafficFlow', from: 'PC2', flow: 'WEB', minDeliveredKbps: 4000 },
+        hint: 'Run `traffic run` on PC2 and compare the TCP section before and after. If WEB still crawls, check that FAIR has `fair-queue` in class-default and is attached **output** on the WAN interface.',
+      },
+      {
+        text: 'Why TCP loses',
+        check: {
+          type: 'quiz',
+          question: 'On a plain FIFO queue, why does the TCP download end up with so much less than the UDP stream?',
+          options: [
+            'UDP packets have higher priority in IOS',
+            'TCP treats a lost segment as congestion and halves its window; UDP has no feedback and keeps sending, so it fills the queue that TCP gives up',
+            'TCP packets are larger, so they are dropped first',
+            'The camera uses QoS marking',
+          ],
+          answer: 1,
+          explain: 'TCP is "polite": loss means congestion, so it slows down (multiplicative decrease) and only creeps back up one segment per round trip (additive increase). A UDP application without its own congestion control never yields, so on a shared FIFO queue it wins.',
+        },
+      },
+      {
+        text: 'Windowing',
+        check: {
+          type: 'quiz',
+          question: 'What does the TCP window control?',
+          options: [
+            'How many bytes the sender may have in flight without an acknowledgement',
+            'The maximum segment size',
+            'How long the sender waits before retransmitting',
+            'The number of TCP connections to one server',
+          ],
+          answer: 0,
+          explain: 'The sender may send up to one window of unacknowledged data per round trip, so throughput is roughly window ÷ RTT. A larger window means more data in flight; halving it halves the rate.',
+        },
+      },
+    ],
+    solution: {
+      R1: `enable
+        conf t
+        policy-map FAIR
+        class class-default
+        fair-queue
+        exit
+        exit
+        int g0/1
+        service-policy output FAIR
+        end`,
+    },
+    debrief: 'TCP gets reliability and congestion control from sequence numbers, acknowledgements and a sliding window: it slows down when the network drops its segments. UDP does none of that, so voice, video and other UDP streams keep their rate and push TCP aside on a congested FIFO queue. Fair queuing (or a class with a bandwidth guarantee) protects TCP by giving each flow its own share of the link.',
+  },
+  {
+    id: 'qos-wred',
+    title: 'Break TCP global synchronization with WRED',
+    domain: '4.0',
+    blueprint: ['4.0', '1.6'],
+    kind: 'guided',
+    difficulty: 3,
+    summary: 'Three TCP transfers fill a WAN link and tail drop makes them back off in lockstep. Replace it with DSCP-based WRED.',
+    briefing: `Three TCP transfers from PC2 share R1's **10 Mbps** WAN link to the server, over a 100 ms round trip:
+
+- **DL1** and **DL2**: downloads users wait for, marked **AF11**
+- **BKP**: a backup, marked **AF13** (same class, higher drop precedence)
+
+1. On PC2, run \`traffic run 30\`. When R1's FIFO queue fills, **tail drop** discards the next packets of every flow at once. All three TCP senders halve their windows together, the link goes quiet, they all ramp up again, and it repeats. That is **TCP global synchronization**: the report shows how many back-offs hit all three flows together.
+2. On R1, build policy map **WAN-WRED** with class class-default \`random-detect dscp-based\`. WRED starts dropping a few random packets before the queue is full, and it drops AF13 earlier than AF11.
+3. Attach it outbound on Gi0/1, run \`traffic run 30\` again, and compare the back-offs, the average queue and how the link is shared. \`show policy-map interface g0/1\` lists the random drops per DSCP.`,
+    addressing: ADDRESSING('WAN, speed 10 (Mbps)'),
+    topology: {
+      devices: devices(r1Base('speed 10'), r2Base('int g0/1\nspeed 10'), [], [
+        'DL1 172.16.0.10 rate 8000 dscp af11 tcp 443 rtt 100',
+        'DL2 172.16.0.10 rate 8000 dscp af11 tcp 8443 rtt 100',
+        'BKP 172.16.0.10 rate 8000 dscp af13 tcp 22 rtt 100',
+      ]),
+      links: LINKS,
+    },
+    objectives: [
+      {
+        text: 'WAN-WRED runs WRED by DSCP in class-default',
+        check: { type: 'qosClass', device: 'R1', policy: 'WAN-WRED', class: 'class-default', wred: 'dscp' },
+        hint: '`policy-map WAN-WRED`, `class class-default`, `random-detect dscp-based`.',
+      },
+      { text: 'WAN-WRED is applied outbound on Gi0/1', check: { type: 'servicePolicy', device: 'R1', interface: 'Gi0/1', direction: 'output', policy: 'WAN-WRED' } },
+      {
+        text: 'The TCP flows no longer back off in lockstep',
+        check: { type: 'tcpSync', from: 'PC2', maxPct: 50 },
+        hint: 'Run `traffic run 30` on PC2 and read the last line of the TCP section: with tail drop, nearly every back-off hits all three flows.',
+      },
+      {
+        text: 'Global synchronization',
+        check: {
+          type: 'quiz',
+          question: 'What is TCP global synchronization?',
+          options: [
+            'TCP senders agreeing on one window size during the handshake',
+            'Many TCP flows losing packets at the same moment (tail drop), halving their windows together, so the link swings between congested and under-used',
+            'NTP keeping every router clock in step',
+            'Routers sharing their queue state with each other',
+          ],
+          answer: 1,
+          explain: 'When a full queue drops the next packet of every flow, every sender sees loss in the same round trip and backs off together. The queue then drains, the link idles, and all of them ramp up together until the queue overflows again.',
+        },
+      },
+      {
+        text: 'Drop precedence',
+        check: {
+          type: 'quiz',
+          question: 'With `random-detect dscp-based`, which flow does WRED start dropping first as the queue grows?',
+          options: ['DL1 and DL2 (AF11)', 'BKP (AF13)', 'All three equally', 'None: WRED only drops when the queue is full'],
+          answer: 1,
+          explain: 'In AFxy the y is the drop precedence: AF13 has a lower minimum threshold than AF11, so the backup is told to slow down first and the user downloads keep more of the link.',
+        },
+      },
+    ],
+    solution: {
+      R1: `enable
+        conf t
+        policy-map WAN-WRED
+        class class-default
+        random-detect dscp-based
+        exit
+        exit
+        int g0/1
+        service-policy output WAN-WRED
+        end`,
+    },
+    debrief: 'Tail drop treats every flow alike at the worst moment: all at once, when the queue is already full. WRED (Weighted Random Early Detection) drops a growing fraction of packets as the average queue rises between a minimum and a maximum threshold, so TCP senders back off one at a time and the link stays busy instead of swinging between full and idle. The weighting comes from IP precedence or DSCP, so less important traffic is asked to slow down first. WRED only helps traffic that reacts to loss, which means TCP.',
   },
 ];
