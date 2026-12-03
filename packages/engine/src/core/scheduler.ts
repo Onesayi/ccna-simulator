@@ -28,6 +28,17 @@ export class Scheduler {
     if (i >= 0) this.queue.splice(i, 1);
   }
 
+  /** Removes every pending event that matches (a device's timers when it reloads). */
+  cancelWhere(match: (event: ScheduledEvent) => boolean): void {
+    this.queue = this.queue.filter((e) => !match(e));
+  }
+
+  /** Lets virtual time pass: runs the events due by then and moves the clock to `time`. */
+  advanceTo(time: number): void {
+    while (this.queue[0] && this.queue[0].at <= time) this.step();
+    this.now = Math.max(this.now, time);
+  }
+
   /** Runs the next event. Returns false when the queue is empty. */
   step(): boolean {
     const next = this.queue.shift();

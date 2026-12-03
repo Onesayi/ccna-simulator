@@ -1,6 +1,8 @@
 import type { IosDevice } from '../devices/ios-device';
+import { Switch } from '../devices/switch';
 import type { TransferProtocol, TransferResult } from '../devices/ip-device';
 import { EXEC, INVALID, abbrev, requireIos, type Command, type Session } from './common';
+import type { Shell } from './remote';
 import { runningConfig } from './show';
 
 /**
@@ -22,9 +24,7 @@ interface Question {
 
 /** The IOS image every device boots, as `dir flash:` lists it: name, size, and flash size. */
 function image(d: IosDevice): { name: string; size: number; total: number } {
-  return d.kind === 'switch'
-    ? { name: 'c2960-lanbasek9-mz.150-2.SE4.bin', size: 4670455, total: 64016384 }
-    : { name: 'c2900-universalk9-mz.SPA.157-3.M3.bin', size: 33591768, total: 255744000 };
+  return d.kind === 'switch' ? { name: d.imageName, size: 4670455, total: 64016384 } : { name: d.imageName, size: 33591768, total: 255744000 };
 }
 
 function parseLocation(word: string): Location {
@@ -52,16 +52,21 @@ export function configFile(d: IosDevice): string {
 
 /** Applies a configuration file line by line in global configuration mode, as `copy ... running-config` does. */
 function merge(s: Session, d: IosDevice, text: string): string[] {
-  const shell = s.spawn(d, 15);
+  return applyConfigLines(s.spawn(d, 15), text);
+}
+
+/** Types configuration text into a privileged shell from global configuration mode. Returns the error lines. */
+export function applyConfigLines(shell: Shell, text: string): string[] {
   shell.execute('configure terminal');
   const errors: string[] = [];
   for (const line of text.split('\n')) {
     const t = line.trim();
     if (!t || t.startsWith('!') || t === 'end' || t.startsWith('version ')) continue;
     const out = shell.execute(line);
-    if (out.startsWith('%')) errors.push(out);
+    // Like IOS, show the line that failed above the error.
+    if (out.startsWith('%')) errors.push(/^% (Invalid|Incomplete|Ambiguous)/.test(out) ? `${t}\n${out}` : out);
   }
-  return errors;
+  return errors.flatMap((e) => e.split('\n'));
 }
 
 /** Asks each question in turn; an empty answer takes the default in brackets. */
@@ -113,6 +118,7 @@ function readLocal(d: IosDevice, src: Location): { data: string; name?: string }
 function writeLocal(s: Session, d: IosDevice, dst: Location, file: string, data: string, from: string): string {
   if (dst.kind === 'running') {
     const errors = merge(s, d, data);
+    d.configDirty = true;
     d.log.push(`%SYS-5-CONFIG_I: Configured from ${from} by console`);
     return errors.join('\n');
   }
@@ -139,6 +145,7 @@ function copy(s: Session, srcWord: string, dstWord: string): string {
     askAll(s, [{ prompt: 'Destination filename', def }], ([file]) => {
       if (src.kind === 'running' && dst.kind === 'startup') {
         d.startupConfig = local.data;
+        d.configDirty = false;
         return 'Building configuration...\n[OK]';
       }
       const out = writeLocal(s, d, dst, file!, local.data, srcWord);
@@ -197,9 +204,27 @@ function copy(s: Session, srcWord: string, dstWord: string): string {
   return '';
 }
 
+/** `erase startup-config`: asks to confirm, then empties NVRAM. The running configuration is untouched until a reload. */
+function eraseNvram(s: Session): string {
+  const d = requireIos(s);
+  s.io.ask('Erasing the nvram filesystem will remove all configuration files! Continue? [confirm]', (answer) => {
+    const a = answer.toLowerCase();
+    if (a !== '' && a !== 'y' && a !== 'yes') return '';
+    d.startupConfig = undefined;
+    d.log.push('%SYS-7-NV_BLOCK_INIT: Initialized the geometry of nvram');
+    return '[OK]\nErase of nvram: complete';
+  });
+  return '';
+}
+
+/** A switch keeps its VLAN database in flash as vlan.dat. */
+function vlanDat(d: IosDevice): [string, number][] {
+  return d instanceof Switch && d.hasVlanDat ? [['vlan.dat', 616 + 100 * d.vlans.size]] : [];
+}
+
 function dir(d: IosDevice): string {
   const img = image(d);
-  const files = [[img.name, img.size] as const, ...[...d.flash].map(([n, data]) => [n, data.length] as const)];
+  const files = [[img.name, img.size] as const, ...vlanDat(d), ...[...d.flash].map(([n, data]) => [n, data.length] as const)];
   const used = files.reduce((sum, [, size]) => sum + size, 0);
   return [
     'Directory of flash:/',
@@ -221,13 +246,12 @@ export const FILE_COMMANDS: Command[] = [
   { syntax: 'write memory', modes: ['privileged'], help: 'Save the configuration', run: (s) => {
     const d = requireIos(s);
     d.startupConfig = configFile(d);
+    d.configDirty = false;
     return 'Building configuration...\n[OK]';
   } },
-  { syntax: 'write erase', modes: ['privileged'], help: 'Erase the startup configuration', run: (s) => void (requireIos(s).startupConfig = undefined) },
-  { syntax: 'erase startup-config', modes: ['privileged'], help: 'Erase the startup configuration', run: (s) => {
-    requireIos(s).startupConfig = undefined;
-    return 'Erasing the nvram filesystem will remove all configuration files! Continue? [confirm]\n[OK]\nErase of nvram: complete';
-  } },
+  { syntax: 'write erase', modes: ['privileged'], help: 'Erase the startup configuration', run: (s) => eraseNvram(s) },
+  { syntax: 'erase startup-config', modes: ['privileged'], help: 'Erase the startup configuration', run: (s) => eraseNvram(s) },
+  { syntax: 'erase nvram:', modes: ['privileged'], help: 'Erase the startup configuration', run: (s) => eraseNvram(s) },
   { syntax: 'show startup-config', modes: ['privileged'], help: 'The saved configuration', run: (s) => {
     const saved = requireIos(s).startupConfig;
     return saved === undefined ? 'startup-config is not present' : `Using ${saved.length} out of 262136 bytes\n${saved.trimEnd()}`;
@@ -250,6 +274,11 @@ export const FILE_COMMANDS: Command[] = [
     const d = requireIos(s);
     const name = flashFile(file);
     if (name === image(d).name) return `%Error deleting flash:${name} (Permission denied)`;
+    if (d instanceof Switch && name === 'vlan.dat' && d.hasVlanDat) {
+      // The VLANs stay in memory until the next reload; only the file goes.
+      d.vlanDatDeleted = d.vlanDatabase();
+      return;
+    }
     if (!d.flash.delete(name)) return `%Error deleting flash:${name} (No such file or directory)`;
   } },
 

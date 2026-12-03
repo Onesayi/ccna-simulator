@@ -173,5 +173,18 @@ export function md5Crypt(pw: string): string {
     for (let i = 0; i < pw.length; i++) h = Math.imul(h ^ pw.charCodeAt(i) ^ round, 0x01000193) >>> 0;
     chars.push(CRYPT_CHARS[h % 64]!);
   }
-  return `$1$mERr$${chars.join('')}`;
+  const hash = `$1$mERr$${chars.join('')}`;
+  hashed.set(hash, pw);
+  return hash;
+}
+
+/** Secrets this simulator has hashed. A real router checks a login by hashing what was typed; here we remember. */
+const hashed = new Map<string, string>();
+
+/**
+ * The secret behind a type 5 hash, for `enable secret 5 <hash>` in a saved configuration. A hash
+ * this simulator never produced stands for a password nobody can type.
+ */
+export function fromMd5Crypt(hash: string): string {
+  return hashed.get(hash) ?? `(unknown hash ${hash})`;
 }

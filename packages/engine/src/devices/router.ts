@@ -34,6 +34,7 @@ import { LIMITED_BROADCAST, type Route, type StaticRoute } from './ip-device';
  */
 export class Router extends IosDevice {
   readonly kind = 'router' as const;
+  readonly defaultHostname = 'Router';
   readonly platform = 'cisco ISR4331';
   readonly software = 'Cisco IOS Software, ISR Software (X86_64_LINUX_IOSD-UNIVERSALK9-M), Version 15.2(4)M, RELEASE SOFTWARE (fc1)';
   readonly ospf = new Map<number, OspfProcess>();

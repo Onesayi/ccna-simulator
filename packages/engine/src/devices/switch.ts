@@ -63,6 +63,12 @@ export const MAC_AGING_MS = 300_000;
  */
 export class Switch extends IosDevice {
   readonly kind = 'switch' as const;
+  readonly defaultHostname = 'Switch';
+  /**
+   * `delete flash:vlan.dat` ran: the VLAN database as it was then. The file comes back as soon as
+   * the VLANs change, as IOS rewrites it; until then, the next reload starts with VLAN 1 only.
+   */
+  vlanDatDeleted?: string;
   readonly platform = 'cisco WS-C2960-24TT-L';
   readonly software = 'Cisco IOS Software, C2960 Software (C2960-LANBASEK9-M), Version 15.0(2)SE4, RELEASE SOFTWARE (fc1)';
   readonly snooping: DhcpSnooping = { enabled: false, vlans: new Set(), option82: true, bindings: [] };
@@ -512,6 +518,29 @@ export class Switch extends IosDevice {
     changed = this.stp.settle() || changed;
     for (const p of this.ports) if (!p.isUp) this.clearDynamicSecure(p);
     return this.recoverErrDisabled() || changed;
+  }
+
+  /** The VLAN database as vlan.dat holds it: one "id name" line per VLAN. */
+  vlanDatabase(): string {
+    return [...this.vlans].map(([id, name]) => `${id} ${name}`).join('\n');
+  }
+
+  /** True while flash holds vlan.dat. */
+  get hasVlanDat(): boolean {
+    return this.vlanDatDeleted === undefined || this.vlanDatDeleted !== this.vlanDatabase();
+  }
+
+  /** VLANs live in vlan.dat in flash, not in the startup-config, so they survive `erase startup-config` and a reload. */
+  protected override preserveAcrossReload(): () => void {
+    const keep = this.hasVlanDat ? [...this.vlans] : undefined;
+    return () => {
+      if (keep) for (const [id, name] of keep) this.vlans.set(id, name);
+    };
+  }
+
+  /** errdisable recovery: a port whose timer ran out comes back on the next convergence. */
+  override runTimers(): boolean {
+    return super.runTimers() || this.recoveryTimers().some((t) => t.secondsLeft <= 0);
   }
 
   /** Seconds until each err-disabled port with recovery enabled comes back, for `show errdisable recovery`. */

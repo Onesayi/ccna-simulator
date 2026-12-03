@@ -18,6 +18,10 @@ export interface Shell {
    * ambiguous or unknown (IOS reprints it), or undefined when this shell has no completion.
    */
   complete?(line: string): string | undefined;
+  /** Output that arrived on its own since the last command (a device reload, a remote session closing). */
+  drain?(): string;
+  /** The terminal's Break key (Ctrl+Break). */
+  sendBreak?(): string;
 }
 
 /** A question the shell is waiting on, such as `Password:`. The next line typed is the answer. */
@@ -64,6 +68,17 @@ export class Interaction {
 
   ask(prompt: string, answer: (line: string) => string, masked = false, raw = false): void {
     this.pending = { prompt, masked, raw, answer };
+  }
+
+  /** A telnet or SSH session whose far end went away on its own (the device reloaded). */
+  drain(): string {
+    if (!this.remote) return '';
+    const { shell, host } = this.remote;
+    const inner = shell.drain?.() ?? '';
+    if (!shell.closed) return inner;
+    this.remote.onClose?.();
+    this.remote = undefined;
+    return [inner, `[Connection to ${host} closed by foreign host]`].filter(Boolean).join('\n');
   }
 
   execute(line: string): string {

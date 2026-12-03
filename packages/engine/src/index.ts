@@ -61,3 +61,5 @@ export * from './exam';
 export * from './services/dns';
 export * from './services/queuing';
 export * from './services/traffic';
+export { configFile, applyConfigLines } from './cli/commands-files';
+export * from './cli/commands-reload';

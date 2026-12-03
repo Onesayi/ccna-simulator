@@ -5,7 +5,7 @@ import { Router } from '../devices/router';
 import { ospfConfig } from '../routing/ospf';
 import { formatAclEntry } from '../services/acl';
 import { Switch } from '../devices/switch';
-import { IosDevice } from '../devices/ios-device';
+import { DEFAULT_CONFIG_REGISTER, IosDevice } from '../devices/ios-device';
 import { ipv6InterfaceConfig, ipv6RouteConfig } from './commands-ipv6';
 import { daiInterfaceConfig } from '../switching/arp-inspection';
 import { TRAFFIC_CLASSES, stormLevelConfig } from '../switching/storm-control';
@@ -181,6 +181,7 @@ export function runningConfig(d: Device & IpDevice): string {
   if (ts) out.push(`service timestamps log ${ts.kind}${ts.msec ? ' msec' : ''}${ts.localtime ? ' localtime' : ''}${ts.showTimezone ? ' show-timezone' : ''}`);
   if (ios?.mgmt.passwordEncryption) out.push('service password-encryption');
   out.push('!', `hostname ${d.hostname}`, '!');
+  if (ios?.bootSystem.length) out.push('boot-start-marker', ...ios.bootSystem.map((f) => `boot system flash:${f}`), 'boot-end-marker', '!');
   if (ios) {
     const access = ios.mgmt.globalConfig().filter((l) => l !== 'service password-encryption');
     if (access.length) out.push(...access, '!');
@@ -368,6 +369,7 @@ export function runningConfig(d: Device & IpDevice): string {
     if (snmp.length) out.push('!', ...snmp);
     if (ios.http.restconf) out.push('!', 'restconf');
     if (ios.netconf.enabled) out.push('!', 'netconf-yang');
+    if (ios.nextConfigRegister !== DEFAULT_CONFIG_REGISTER) out.push('!', `config-register ${IosDevice.register(ios.nextConfigRegister).toLowerCase()}`);
   }
   out.push('!', ...(ios ? ios.mgmt.lineConfig() : ['line con 0', '!', 'line vty 0 4', ' login']), '!');
   const ntp = ios?.ntp.config().filter((l) => l.startsWith('ntp')) ?? [];

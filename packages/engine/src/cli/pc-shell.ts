@@ -67,6 +67,10 @@ export class PcShell implements Shell {
     return this.io.complete(line);
   }
 
+  drain(): string {
+    return this.io.drain();
+  }
+
   execute(line: string): string {
     const out = this.io.active ? this.io.execute(line) : this.run(line);
     this.pc.network?.converge();
