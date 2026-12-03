@@ -177,6 +177,12 @@ export class Stage {
   readonly policed: boolean;
   inbox: Chunk[] = [];
   sentBytes = 0;
+  /**
+   * Packets each flow lost here since the traffic loop last collected them (TCP reacts to these).
+   * `random` counts WRED's early drops, which pick packets at random; the rest are tail drops and
+   * policer drops, which hit every flow arriving at that moment.
+   */
+  lost = new Map<number, { pkts: number; bytes: number; random: number }>();
 
   constructor(
     readonly iface: Interface,
@@ -238,6 +244,7 @@ export class Stage {
       if (police.exceed === 'drop') {
         st.stats.dropBytes += over.bytes;
         st.stats.dropPkts += pkts(over);
+        this.noteLoss(over);
       } else out.push(police.exceed === 'transmit' ? over : { ...over, dscp: police.exceed.dscp });
     }
     return out;
@@ -261,7 +268,7 @@ export class Stage {
         const lost = split(c, p);
         this.wredRow(st, dscp).random += pkts(lost);
         this.wredRow(st, dscp).randomBytes += lost.bytes;
-        this.drop(st, lost);
+        this.drop(st, lost, true);
         st.stats.wredDrops += pkts(lost);
         if (p < 1) accepted.push(split(c, 1 - p));
       }
@@ -307,10 +314,20 @@ export class Stage {
     return (st.stats.wred[key] ??= { tx: 0, txBytes: 0, random: 0, randomBytes: 0, tail: 0, tailBytes: 0 });
   }
 
-  private drop(st: ClassState, c: Chunk): void {
+  private drop(st: ClassState, c: Chunk, random = false): void {
     st.stats.dropBytes += c.bytes;
     st.stats.dropPkts += pkts(c);
     st.stats.queueDrops += pkts(c);
+    this.noteLoss(c, random);
+  }
+
+  private noteLoss(c: Chunk, random = false): void {
+    if (c.bytes <= EPSILON) return;
+    const l = this.lost.get(c.flow) ?? { pkts: 0, bytes: 0, random: 0 };
+    l.pkts += pkts(c);
+    l.bytes += c.bytes;
+    if (random) l.random += pkts(c);
+    this.lost.set(c.flow, l);
   }
 
   /** Sends one tick's worth of bytes at the link rate. Returns the chunks that left. */
@@ -366,6 +383,7 @@ export class Stage {
         c.stats.priorityDrops += pkts(q);
         c.stats.dropBytes += q.bytes;
         c.stats.dropPkts += pkts(q);
+        this.noteLoss(q);
       }
       c.queue = [];
       c.qBytes = 0;
@@ -464,5 +482,10 @@ export class Stage {
   /** Bytes still queued anywhere in this stage. */
   backlog(): number {
     return this.root.all().reduce((sum, c) => sum + (c.child ? 0 : c.qBytes), 0);
+  }
+
+  /** Packets queued anywhere in this stage. */
+  backlogPkts(): number {
+    return this.root.all().reduce((sum, c) => sum + (c.child ? 0 : c.qPkts), 0);
   }
 }

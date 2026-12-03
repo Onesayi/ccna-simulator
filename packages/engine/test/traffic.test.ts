@@ -38,7 +38,7 @@ describe('traffic generator', () => {
     t = wan();
     t.ph.execute('traffic add VOICE 172.16.0.10 rate 240 udp 16384 size 200');
     t.p2.execute('traffic add CRM 172.16.0.10 rate 2000 dscp af21 tcp 443');
-    t.p2.execute('traffic add BACKUP 172.16.0.10 rate 12000 tcp 445');
+    t.p2.execute('traffic add BACKUP 172.16.0.10 rate 12000 udp 33001');
   });
 
   it('manages flows on a host', () => {
@@ -68,11 +68,15 @@ describe('traffic generator', () => {
   it('shares a congested FIFO link equally, then protects voice and CRM with LLQ and CBWFQ', () => {
     const before = t.ph.execute('traffic run');
     expect(before).toContain('Running 3 flows for 10 seconds...');
-    expect(before).toContain('R1 Gi0/1 output (10.0 Mbps link, FIFO): offered 14.2 Mbps');
+    expect(before).toMatch(/R1 Gi0\/1 output \(10\.0 Mbps link, FIFO\): offered 12\.\d Mbps, dropped 2\.\d+ Mbps; link 100% busy/);
     expect(before).toContain('Voice quality for VOICE: poor');
+    expect(before).toMatch(/CRM: window halved \d{2,} times/);
     const fifo = runTraffic(t.net, { record: false }).flows;
+    // UDP flows lose the same share; TCP backs off and gets far less than it asked for.
     expect(flow(fifo, 'VOICE').lossPct).toBeCloseTo(flow(fifo, 'BACKUP').lossPct, 0);
-    expect(flow(fifo, 'VOICE').lossPct).toBeGreaterThan(25);
+    expect(flow(fifo, 'VOICE').lossPct).toBeGreaterThan(15);
+    expect(flow(fifo, 'CRM').deliveredBps).toBeLessThan(1_000_000);
+    expect(flow(fifo, 'CRM').tcp!.backoffs).toBeGreaterThan(20);
     // The FIFO hold queue is 40 packets, and every flow waits behind it.
     expect(flow(fifo, 'VOICE').delayMs).toBeGreaterThan(20);
     const shown = ios(t.r1, 'show interfaces g0/1');
@@ -177,7 +181,7 @@ describe('traffic generator', () => {
   it('shapes bursts instead of losing them to a provider policer', () => {
     t = wan('auto');
     t.ph.execute('traffic add VOICE 172.16.0.10 rate 160 udp 16384 size 200');
-    t.p2.execute('traffic add DATA 172.16.0.10 rate 8000 tcp 445 burst 100 100');
+    t.p2.execute('traffic add DATA 172.16.0.10 rate 8000 udp 5004 burst 100 100');
     ios(t.r2, 'conf t\npolicy-map ISP\nclass class-default\npolice 5000000\nint g0/1\nservice-policy input ISP');
     const policed = runTraffic(t.net).flows;
     expect(flow(policed, 'VOICE').lossPct).toBeGreaterThan(5);
@@ -249,7 +253,7 @@ describe('traffic generator', () => {
     t.srv.configure('172.16.0.10', 24);
     const srvShell = new PcShell(t.srv);
     srvShell.execute('traffic add HOME 192.168.1.10 rate 100');
-    ios(t.r1, 'conf t\nip access-list extended NO-BACKUP\ndeny tcp any any eq 445\npermit ip any any\nint g0/0\nip access-group NO-BACKUP in');
+    ios(t.r1, 'conf t\nip access-list extended NO-BACKUP\ndeny udp any any eq 33001\npermit ip any any\nint g0/0\nip access-group NO-BACKUP in');
     const report = runTraffic(t.net, { record: false });
     expect(flow(report.flows, 'NOWHERE').unreachable).toBe('destination unreachable');
     expect(flow(report.flows, 'HOME').unreachable).toBe('no route');
