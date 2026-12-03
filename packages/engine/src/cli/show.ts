@@ -194,6 +194,8 @@ export function runningConfig(d: Device & IpDevice): string {
     const discovery = [...(ios.discovery.cdpEnabled ? [] : ['no cdp run']), ...(ios.discovery.lldpEnabled ? ['lldp run'] : [])];
     if (discovery.length) out.push(...discovery, '!');
     if (ios.synWaitSeconds !== 30) out.push(`ip tcp synwait-time ${ios.synWaitSeconds}`, '!');
+    const archive = ios.archive.config();
+    if (archive.length) out.push(...archive, '!');
     const ftp = [...(ios.ftpLogin.username ? [`ip ftp username ${ios.ftpLogin.username}`] : []), ...(ios.ftpLogin.password ? [`ip ftp password ${ios.ftpLogin.password}`] : [])];
     if (ftp.length) out.push(...ftp, '!');
   }

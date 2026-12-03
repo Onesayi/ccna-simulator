@@ -1,4 +1,4 @@
-import type { IosDevice } from '../devices/ios-device';
+import { IosDevice } from '../devices/ios-device';
 import { Switch } from '../devices/switch';
 import type { TransferProtocol, TransferResult } from '../devices/ip-device';
 import { EXEC, INVALID, abbrev, requireIos, type Command, type Session } from './common';
@@ -10,7 +10,7 @@ import { runningConfig } from './show';
  * servers. A copy into the running config merges the file line by line, as IOS does.
  */
 
-type Location =
+export type Location =
   | { kind: 'running' | 'startup' }
   | { kind: 'flash'; file?: string }
   | { kind: 'remote'; protocol: TransferProtocol; host?: string; file?: string; username?: string; password?: string };
@@ -27,7 +27,7 @@ function image(d: IosDevice): { name: string; size: number; total: number } {
   return d.kind === 'switch' ? { name: d.imageName, size: 4670455, total: 64016384 } : { name: d.imageName, size: 33591768, total: 255744000 };
 }
 
-function parseLocation(word: string): Location {
+export function parseLocation(word: string): Location {
   const w = word.toLowerCase();
   if (w === 'system:running-config' || (w.length >= 3 && abbrev(w, 'running-config'))) return { kind: 'running' };
   if (w === 'nvram:startup-config' || (w.length >= 3 && abbrev(w, 'startup-config'))) return { kind: 'startup' };
@@ -48,6 +48,13 @@ function parseLocation(word: string): Location {
 export function configFile(d: IosDevice): string {
   const text = runningConfig(d);
   return `${text.slice(text.indexOf('!'))}\n`;
+}
+
+/** Saves the running configuration to NVRAM, as `copy running-config startup-config` does; `archive write-memory` follows. */
+export function saveConfig(d: IosDevice): void {
+  d.startupConfig = configFile(d);
+  d.configDirty = false;
+  IosDevice.onSave?.(d);
 }
 
 /** Applies a configuration file line by line in global configuration mode, as `copy ... running-config` does. */
@@ -105,7 +112,7 @@ const FAILURES: Record<Exclude<TransferResult['status'], 'ok'>, (p: TransferProt
 };
 
 /** The contents of a local source, or an error. */
-function readLocal(d: IosDevice, src: Location): { data: string; name?: string } | string {
+export function readLocal(d: IosDevice, src: Location): { data: string; name?: string } | string {
   if (src.kind === 'running') return { data: configFile(d) };
   if (src.kind === 'startup') return d.startupConfig === undefined ? '%Error opening nvram:/startup-config (No such file or directory)' : { data: d.startupConfig };
   if (src.kind !== 'flash' || !src.file) return `%Error opening flash:/ (Is a directory)`;
@@ -144,8 +151,7 @@ function copy(s: Session, srcWord: string, dstWord: string): string {
     const def = dst.kind === 'flash' ? (dst.file ?? local.name ?? defaultConfigName(d)) : dst.kind === 'running' ? 'running-config' : 'startup-config';
     askAll(s, [{ prompt: 'Destination filename', def }], ([file]) => {
       if (src.kind === 'running' && dst.kind === 'startup') {
-        d.startupConfig = local.data;
-        d.configDirty = false;
+        saveConfig(d);
         return 'Building configuration...\n[OK]';
       }
       const out = writeLocal(s, d, dst, file!, local.data, srcWord);
@@ -244,9 +250,7 @@ function flashFile(word: string | undefined): string {
 export const FILE_COMMANDS: Command[] = [
   { syntax: 'copy <source> <destination>', modes: ['privileged'], help: 'running-config | startup-config | flash:[file] | tftp: | ftp: | scp: | sftp:  (URLs such as tftp://10.0.0.100/r1-confg work too)', run: (s, [src, dst]) => copy(s, src!, dst!) },
   { syntax: 'write memory', modes: ['privileged'], help: 'Save the configuration', run: (s) => {
-    const d = requireIos(s);
-    d.startupConfig = configFile(d);
-    d.configDirty = false;
+    saveConfig(requireIos(s));
     return 'Building configuration...\n[OK]';
   } },
   { syntax: 'write erase', modes: ['privileged'], help: 'Erase the startup configuration', run: (s) => eraseNvram(s) },

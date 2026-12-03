@@ -2,7 +2,9 @@ import { IosDevice, type ScheduledReload } from '../devices/ios-device';
 import { Router } from '../devices/router';
 import { Switch } from '../devices/switch';
 import { EXEC, INVALID, requireIos, type Command, type Session } from './common';
-import { configFile } from './commands-files';
+import { saveConfig } from './commands-files';
+
+export { saveConfig };
 
 /**
  * Reloading: `reload`, `reload in`/`at`/`cancel`, `show reload`, the configuration register and
@@ -13,11 +15,6 @@ const MINUTE = 60_000;
 /** IOS refuses to schedule a reload more than 24 days out. */
 const MAX_DELAY_MS = 24 * 24 * 60 * MINUTE;
 
-/** Saves the running configuration to NVRAM, as `copy running-config startup-config` does. */
-export function saveConfig(d: IosDevice): void {
-  d.startupConfig = configFile(d);
-  d.configDirty = false;
-}
 
 /** "5" (minutes) or "1:30" (hours and minutes) after `reload in`. */
 function parseDelay(text: string): number {

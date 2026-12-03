@@ -35,7 +35,7 @@ export interface Pending {
 }
 
 /** Opens the CLI of the device logged into, at user EXEC or (privilege 15) privileged EXEC. */
-export type OpenSession = (device: IosDevice, privilege: number) => Shell;
+export type OpenSession = (device: IosDevice, privilege: number, user?: string) => Shell;
 
 /**
  * The TCP connection under a Telnet or SSH session. Every line typed travels to the server as a
@@ -194,7 +194,7 @@ export function beginLogin(io: Interaction, from: IpDevice, host: string, protoc
     const result = target.login('vty', protocol, user, password);
     if (!result.ok) return `${result.reason}\n${closed}`;
     const onClose = target.aaa.newModel ? () => target.aaa.account('stop', user) : undefined;
-    io.remote = { shell: open(target, result.privilege), host, onClose, link };
+    io.remote = { shell: open(target, result.privilege, user), host, onClose, link };
     io.link = undefined;
     return '';
   };

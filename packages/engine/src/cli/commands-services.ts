@@ -133,7 +133,7 @@ export function telnet(s: Session, dst: string, port: number, name?: string): st
         new SessionLink(d, result, 'telnet').closeFromServer();
         return `${head}Open\n\n[Connection to ${dst} closed by foreign host]`;
       }
-      return `${head}Open${beginLogin(s.io, d, dst, 'telnet', undefined, (dev, prio) => s.spawn(dev, prio), result)}`;
+      return `${head}Open${beginLogin(s.io, d, dst, 'telnet', undefined, (dev, prio, user) => s.spawn(dev, prio, user), result)}`;
     case 'refused':
       return `${head}\n% Connection refused by remote host`;
     case 'unreachable':

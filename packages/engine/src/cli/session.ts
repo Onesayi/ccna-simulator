@@ -23,6 +23,7 @@ import { FHRP_COMMANDS } from './commands-fhrp';
 import { FILE_COMMANDS, applyConfigLines } from './commands-files';
 import { RELOAD_COMMANDS } from './commands-reload';
 import { TCP_COMMANDS } from './commands-tcp';
+import { ARCHIVE_COMMANDS } from './commands-archive';
 import { DNS_COMMANDS, resolveHost, unknownWord } from './commands-dns';
 import { telnet } from './commands-services';
 import { Interaction, type Shell } from './remote';
@@ -73,7 +74,14 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
   'config-cmap': '(config-cmap)#',
   'config-pmap': '(config-pmap)#',
   'config-pmap-c': '(config-pmap-c)#',
+  'config-archive': '(config-archive)#',
+  'config-archive-log-cfg': '(config-archive-log-cfg)#',
 };
+
+/** Sub-modes inside sub-modes: a command the inner one does not know is tried in its parent first. */
+const PARENT_MODE: Partial<Record<Mode, Mode>> = { 'config-archive-log-cfg': 'config-archive' };
+
+let sessionCounter = 0;
 
 export interface CliOptions {
   /** A telnet or SSH session rather than the console: `exit` closes it and `enable` needs a password. */
@@ -82,6 +90,21 @@ export interface CliOptions {
   privilege?: number;
   /** Skips the console login, for scripts that configure a device rather than a person at the console. */
   loggedIn?: boolean;
+  /** The user logged in over a VTY line, for the configuration change logger. */
+  user?: string;
+  /** Typed by the simulator itself (boot, configure replace): not recorded by the change logger. */
+  internal?: boolean;
+}
+
+/** A command line with its abbreviated keywords written out ("int g0/1" → "interface g0/1"). */
+function expandCommand(syntax: string, words: string[], negated: boolean): string {
+  const tokens = syntax.replace(/^no /, '').split(' ');
+  const typed = negated ? words.slice(1) : words;
+  const out = typed.map((w, i) => {
+    const tok = tokens[i];
+    return tok && !tok.startsWith('<') && i < tokens.length ? tok : w;
+  });
+  return `${negated ? 'no ' : ''}${out.join(' ')}`;
 }
 
 /**
@@ -106,6 +129,10 @@ export class CliSession implements Shell, Session {
   currentPolicyClass?: PolicyClass;
   readonly io = new Interaction();
   readonly remote: boolean;
+  readonly user: string;
+  /** This session's number in `show archive log config`. */
+  readonly sessionId = ++sessionCounter;
+  private readonly internal: boolean;
   closed = false;
   /** Set by `reload`: the device restarts once the command's output is done. */
   reloadRequested?: string;
@@ -119,6 +146,8 @@ export class CliSession implements Shell, Session {
     options: CliOptions = {},
   ) {
     this.remote = options.remote ?? false;
+    this.user = this.remote ? `${options.user ?? 'unknown'}@vty0` : 'console@console';
+    this.internal = options.internal ?? false;
     this.seenBoot = device instanceof IosDevice ? device.bootCount : 0;
     if (device instanceof IosDevice && device.inRommon && !this.remote) return;
     if ((options.privilege ?? 1) >= 15) this.mode = 'privileged';
@@ -270,8 +299,8 @@ export class CliSession implements Shell, Session {
     return this.io.instantHelp;
   }
 
-  spawn(device: IosDevice, privilege: number): Shell {
-    return new CliSession(device, { remote: true, privilege });
+  spawn(device: IosDevice, privilege: number, user?: string): Shell {
+    return new CliSession(device, { remote: true, privilege, user });
   }
 
   execute(line: string): string {
@@ -315,7 +344,14 @@ export class CliSession implements Shell, Session {
     }
 
     const negated = words[0]?.toLowerCase() === 'no';
+    const typedIn = this.mode;
     let match = this.match(negated ? words.slice(1) : words, negated);
+    for (let parent = PARENT_MODE[this.mode]; !match && parent; parent = PARENT_MODE[parent]) {
+      const saved = this.mode;
+      this.mode = parent;
+      match = this.match(negated ? words.slice(1) : words, negated);
+      if (!match) this.mode = saved;
+    }
     if (!match && this.mode !== 'config' && CONFIG_MODES.includes(this.mode)) {
       // Like IOS, a global configuration command typed in a sub-mode drops back to global config.
       const saved = this.mode;
@@ -334,7 +370,16 @@ export class CliSession implements Shell, Session {
     const outputs: string[] = [];
     // In `interface range` mode an interface command runs once per port; anything else runs once.
     const targets = this.mode === 'config-if-range' && match.cmd.modes.includes('config-if-range') && this.currentRange ? this.currentRange : [this.currentInterface];
-    if (CONFIG_MODES.includes(this.mode) && this.device instanceof IosDevice) this.device.configDirty = true;
+    // The change logger records the command the parser understood: keywords and interface names in full.
+    const selectsInterface = match.cmd.syntax === 'interface <name...>';
+    const record = CONFIG_MODES.includes(this.mode) && this.device instanceof IosDevice ? this.device : undefined;
+    const log = (line: string) => {
+      if (record && !this.internal) IosDevice.onConfigCommand?.(record, this, line, CONFIG_DEPTH[typedIn] ?? 1);
+    };
+    if (record) {
+      record.configDirty = true;
+      if (!selectsInterface) log(expandCommand(match.cmd.syntax, words, negated));
+    }
     for (const target of targets) {
       this.currentInterface = target;
       try {
@@ -344,6 +389,7 @@ export class CliSession implements Shell, Session {
       }
       if (this.mode !== 'config-if-range') break;
     }
+    if (record && selectsInterface) log(`interface ${this.currentInterface?.name ?? match.args[0]}`);
     const out = [...new Set(outputs)].filter(Boolean).join('\n');
     // Let routing protocols react, then show the console messages this device logged meanwhile.
     this.device.network?.converge();
@@ -461,12 +507,17 @@ export class CliSession implements Shell, Session {
   }
 }
 
+/** How deep a mode is, for the indentation of `show archive log config`. */
+const CONFIG_DEPTH: Partial<Record<Mode, number>> = { config: 0, 'config-pmap-c': 2, 'config-archive-log-cfg': 2 };
+
 /** How long after a boot starts a break still drops a router into ROMMON. */
 const BREAK_WINDOW_MS = 60_000;
 
 /** Replays configuration text from global configuration mode, as a boot does with the startup-config. */
+IosDevice.openShell = (d) => new CliSession(d, { remote: true, privilege: 15, internal: true });
+
 IosDevice.applyConfig = (d, text) => {
-  const shell = new CliSession(d, { remote: true, privilege: 15 });
+  const shell = new CliSession(d, { remote: true, privilege: 15, internal: true });
   // Warnings such as "% Login disabled on line" are not printed at boot; parse errors are.
   return applyConfigLines(shell, bootConfig(text)).filter((l, i, all) => !l.startsWith('%') || /^% (Invalid|Incomplete|Ambiguous)/.test(l) || /^% (Invalid|Incomplete|Ambiguous)/.test(all[i + 1] ?? ''));
 };
@@ -593,6 +644,7 @@ const COMMANDS: Command[] = [
   } },
   { syntax: 'exit', modes: [...EXEC, ...CONFIG_MODES], help: 'Exit from the current mode', run: (s) => {
     if (s.mode === 'config-pmap-c') s.mode = 'config-pmap';
+    else if (s.mode === 'config-archive-log-cfg') s.mode = 'config-archive';
     else if (s.mode !== 'config' && CONFIG_MODES.includes(s.mode)) s.mode = 'config';
     else if (s.mode === 'config') s.mode = 'privileged';
     else if (s.remote) s.closed = true;
@@ -608,6 +660,17 @@ const COMMANDS: Command[] = [
     const clash = net?.find(name!);
     if (clash && clash !== s.device) throw new Error(`Hostname ${name} is already used by another device in this topology`);
     s.device.hostname = name ?? s.device.hostname;
+  } },
+
+  { syntax: 'no hostname', modes: ['config'], help: 'Back to the default name', run: (s) => {
+    if (s.device instanceof IosDevice) s.device.hostname = s.device.defaultHostname;
+  } },
+  { syntax: 'no interface <name...>', modes: CONFIG_MODES, help: 'Delete a loopback or sub-interface', run: (s, [name]) => {
+    const i = s.device.findIface(name!);
+    if (!i) throw new Error(`Invalid interface ${name}`);
+    if (i.kind !== 'loopback' && i.kind !== 'subinterface') throw new Error(`Physical interface ${i.name} cannot be deleted`);
+    s.device.interfaces.splice(s.device.interfaces.indexOf(i), 1);
+    if (s.currentInterface === i) s.currentInterface = undefined;
   } },
 
   // Connectivity tests
@@ -778,6 +841,7 @@ const COMMANDS: Command[] = [
   ...SNMP_COMMANDS,
   ...DNS_COMMANDS,
   ...TCP_COMMANDS,
+  ...ARCHIVE_COMMANDS,
 ];
 
 /** An IPv6 address, an IPv4 address, or a host name to resolve first. */

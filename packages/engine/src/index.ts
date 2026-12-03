@@ -65,3 +65,5 @@ export * from './services/traffic';
 export { configFile, applyConfigLines } from './cli/commands-files';
 export * from './cli/commands-reload';
 export * from './cli/commands-tcp';
+export * from './services/archive';
+export * from './cli/commands-archive';

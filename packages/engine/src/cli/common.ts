@@ -35,7 +35,9 @@ export type Mode =
   | 'config-ra-guard'
   | 'config-cmap'
   | 'config-pmap'
-  | 'config-pmap-c';
+  | 'config-pmap-c'
+  | 'config-archive'
+  | 'config-archive-log-cfg';
 
 /** The parts of a CLI session that commands read and change. */
 export interface Session {
@@ -70,8 +72,10 @@ export interface Session {
   closed: boolean;
   /** Set by `reload` once confirmed: the session restarts the device after the command finishes. */
   reloadRequested?: string;
+  /** Who typed into this session, for the configuration change logger (`console`, or a VTY user). */
+  readonly user: string;
   /** Opens a session on another device, for telnet and SSH. */
-  spawn(device: IosDevice, privilege: number): Shell;
+  spawn(device: IosDevice, privilege: number, user?: string): Shell;
   /** Ends a console EXEC session: back to user EXEC, or to the login prompt when the console has one. */
   logOut(): string | void;
 }
@@ -91,6 +95,8 @@ export interface Command {
 
 export const CONFIG_MODES: Mode[] = [
   'config',
+  'config-archive',
+  'config-archive-log-cfg',
   'config-if',
   'config-if-range',
   'config-subif',

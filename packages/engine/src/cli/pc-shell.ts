@@ -342,7 +342,7 @@ export class PcShell implements Shell {
   }
 
   private login(host: string, protocol: 'ssh' | 'telnet', user: string | undefined, conn: ConnectResult): string {
-    return beginLogin(this.io, this.pc, host, protocol, user, (device, privilege) => new CliSession(device, { remote: true, privilege }), conn);
+    return beginLogin(this.io, this.pc, host, protocol, user, (device, privilege, name) => new CliSession(device, { remote: true, privilege, user: name }), conn);
   }
 
   protected curl(args: string[]): string {
