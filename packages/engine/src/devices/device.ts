@@ -104,6 +104,8 @@ export interface Interface {
   bandwidth?: number;
   /** Per-interface OSPF settings (`ip ospf ...`). */
   ospf?: InterfaceOspfConfig;
+  /** `no ip unreachables` sets this to false: packets this interface receives are dropped without an ICMP error. */
+  unreachables?: boolean;
   /** `ip access-group <acl> in|out`. */
   accessGroup?: { in?: string; out?: string };
   /** `ip nat inside` / `ip nat outside`. */

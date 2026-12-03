@@ -23,12 +23,39 @@ export interface IcmpPacket extends IpHeader {
   original?: IpPacket;
 }
 
-/** Just enough TCP for a connection attempt: SYN out, then SYN-ACK (open) or RST (refused). */
+/**
+ * TCP flag combinations the simulator sends: `syn`, `syn-ack`, `ack`, `psh` (PSH, ACK: data),
+ * `fin` (FIN, ACK), `rst` and `rst-ack`. Everything except a bare SYN has the ACK or RST bit set,
+ * which is what an ACL's `established` keyword matches.
+ */
+export type TcpFlags = 'syn' | 'syn-ack' | 'ack' | 'psh' | 'fin' | 'rst' | 'rst-ack';
+
+/** Application bytes in a TCP segment: Telnet and HTTP travel in clear text; SSH and HTTPS are encrypted. */
+export interface TcpData {
+  app: 'telnet' | 'ssh' | 'http' | 'https';
+  text: string;
+}
+
+/**
+ * A TCP segment. Connections open with the three-way handshake (SYN, SYN-ACK, ACK) and close with
+ * FIN, ACK in each direction (see core/tcp.ts). Sequence and acknowledgement numbers are relative
+ * to each side's initial sequence number, as Wireshark shows them.
+ */
 export interface TcpPacket extends IpHeader {
   kind: 'tcp';
   srcPort: number;
   dstPort: number;
-  flags: 'syn' | 'syn-ack' | 'rst' | 'psh';
+  flags: TcpFlags;
+  /** Relative sequence number (0 for the SYN). */
+  seq?: number;
+  /** Relative acknowledgement number (set whenever the ACK bit is). */
+  ack?: number;
+  /** Receive window advertised. */
+  window?: number;
+  /** Maximum segment size option, on SYN and SYN-ACK. */
+  mss?: number;
+  /** Telnet keystrokes and output, SSH records or an HTTP request and response. */
+  data?: TcpData;
   /** A data segment (`psh`) carrying TACACS+. The simulator skips the handshake for these. */
   tacacs?: TacacsMessage;
   /** A data segment carrying a whole FTP, SCP or SFTP file transfer (or its reply). */

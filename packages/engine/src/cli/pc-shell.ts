@@ -1,10 +1,11 @@
 import { isValidIp, parsePrefix, prefixToMask } from '../core/addressing';
 import { isLinkLocal, isValidIpv6, normaliseIpv6, parseIpv6Prefix } from '../core/ipv6';
 import type { Device } from '../devices/device';
-import type { PingResult, TracerouteResult } from '../devices/ip-device';
+import { IpDevice, type ConnectResult, type PingResult, type TracerouteResult } from '../devices/ip-device';
 import { Pc } from '../devices/pc';
 import { CliSession } from './session';
-import { Interaction, beginLogin, parseSsh, type Shell } from './remote';
+import { windowsNetstat } from './commands-tcp';
+import { Interaction, SessionLink, beginLogin, parseSsh, type Shell } from './remote';
 import { SECURITY_LABEL } from '../wireless/wifi';
 import type { DnsMessage, DnsRecord, DnsType } from '../core/frames';
 import { trafficCommand } from '../services/traffic';
@@ -28,6 +29,7 @@ const PC_HELP = `Available commands:
   telnet <host> [port]                   Open a telnet session (or a TCP connection to a port)
   ssh -l <user> <host>                   Open an SSH session
   curl http://<host>[:port]              Fetch a web page (tests TCP 80 or 443)
+  netstat -an                            TCP connections and their states
   (<host> is an IPv4 or IPv6 address, or a name the DNS server resolves)
   arpspoof <ip> [-n count]               Lab attack tool: gratuitous ARP claiming <ip> (ARP poisoning)
   fake_router6 <prefix>/64               Lab attack tool: rogue IPv6 router advertisement
@@ -106,6 +108,8 @@ export class PcShell implements Shell {
         return this.ssh(args);
       case 'curl':
         return this.curl(args);
+      case 'netstat':
+        return this.netstat(args);
       case 'arpspoof':
         return this.arpspoof(args);
       case 'fake_router6':
@@ -319,8 +323,11 @@ export class PcShell implements Shell {
     if (!dst) return `Connecting To ${name}...Could not open connection to the host, on port ${port}: Connect failed`;
     if (!isValidIp(dst)) return 'Usage: telnet <host> [port]';
     const r = this.connect(dst, port);
-    if (r.status === 'open' && port === 23) return `Trying ${dst} ...Open${this.login(dst, 'telnet')}`;
-    if (r.status === 'open') return `Trying ${dst} ...Open\n\n[Connection to ${dst} closed by foreign host]`;
+    if (r.status === 'open' && port === 23) return `Trying ${dst} ...Open${this.login(dst, 'telnet', undefined, r)}`;
+    if (r.status === 'open') {
+      new SessionLink(this.pc, r, 'telnet').closeFromServer();
+      return `Trying ${dst} ...Open\n\n[Connection to ${dst} closed by foreign host]`;
+    }
     return `Trying ${dst} ...\n% Connection ${r.status === 'refused' ? 'refused by remote host' : 'timed out; remote host not responding'}`;
   }
 
@@ -330,12 +337,12 @@ export class PcShell implements Shell {
     const host = this.host(name)?.address;
     if (!host || !isValidIp(host)) return `ssh: Could not resolve hostname ${name}: No such host is known.`;
     const r = this.connect(host, 22);
-    if (r.status === 'open') return this.login(host, 'ssh', user);
+    if (r.status === 'open') return this.login(host, 'ssh', user, r);
     return `% Connection ${r.status === 'refused' ? 'refused by remote host' : 'timed out; remote host not responding'}`;
   }
 
-  private login(host: string, protocol: 'ssh' | 'telnet', user?: string): string {
-    return beginLogin(this.io, this.pc, host, protocol, user, (device, privilege) => new CliSession(device, { remote: true, privilege }));
+  private login(host: string, protocol: 'ssh' | 'telnet', user: string | undefined, conn: ConnectResult): string {
+    return beginLogin(this.io, this.pc, host, protocol, user, (device, privilege) => new CliSession(device, { remote: true, privilege }), conn);
   }
 
   protected curl(args: string[]): string {
@@ -345,10 +352,35 @@ export class PcShell implements Shell {
     if (!host || !isValidIp(host)) return `curl: (6) Could not resolve host: ${m[2]}`;
     const port = m[3] ? Number(m[3]) : m[1]?.toLowerCase() === 'https' ? 443 : 80;
     const r = this.connect(host, port);
-    if (r.status === 'open') return `<html><body><h1>It works!</h1><p>Served by ${host}:${port}</p></body></html>`;
+    if (r.status === 'open') {
+      const page = `<html><body><h1>It works!</h1><p>Served by ${host}:${port}</p></body></html>`;
+      this.http(r, `GET / HTTP/1.1\r\nHost: ${m[2]}\r\nUser-Agent: curl/8.5.0\r\n\r\n`, `HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n${page}`);
+      return page;
+    }
     if (r.status === 'refused') return `curl: (7) Failed to connect to ${host} port ${port}: Connection refused`;
     if (r.status === 'unreachable' || r.status === 'no-route') return `curl: (7) Failed to connect to ${host} port ${port}: No route to host`;
     return `curl: (28) Failed to connect to ${host} port ${port}: Timed out`;
+  }
+
+  /**
+   * One HTTP exchange on an open connection: the request, the response (sent from the server's
+   * side of the connection when it is tracked there), then the client closes.
+   */
+  protected http(r: ConnectResult, request: string, response: string): void {
+    const app = r.port === 443 ? 'https' : 'http';
+    this.pc.tcpSend(r, { app, text: request });
+    this.pc.network?.run();
+    const c = r.conn;
+    const server = c && [...(this.pc.network?.devices.values() ?? [])].find((d): d is IpDevice => d instanceof IpDevice && d.ownsIp(c.remote));
+    const tcb = c && server?.tcp.find(c.remote, c.remotePort, c.local, c.localPort);
+    if (server && tcb) server.tcpSend(tcb, { app, text: response });
+    this.pc.network?.run();
+    this.pc.tcpClose(r);
+  }
+
+  /** `netstat -an`: TCP connections and listening ports (Windows layout). */
+  protected netstat(_args: string[]): string {
+    return windowsNetstat(this.pc);
   }
 
   /** An address typed as is, or a name looked up through the PC's DNS server. */

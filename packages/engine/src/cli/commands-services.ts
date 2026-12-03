@@ -5,7 +5,7 @@ import { showDhcpBinding, showDhcpPool } from '../services/dhcp';
 import { showNatTranslations } from '../services/nat';
 import { EXEC, IF_MODES, INVALID, abbrev, iface, int, ip, requireIp, requireRouter, type Command, type Session } from './common';
 import { resolveHost } from './commands-dns';
-import { beginLogin } from './remote';
+import { SessionLink, beginLogin } from './remote';
 
 // ---------------------------------------------------------------- ACL helpers
 
@@ -129,8 +129,11 @@ export function telnet(s: Session, dst: string, port: number, name?: string): st
   const head = name ? `Trying ${name} (${dst}${port !== 23 ? `, ${port}` : ''})... ` : `Trying ${dst}${port !== 23 ? `, ${port}` : ''} ... `;
   switch (result.status) {
     case 'open':
-      if (port !== 23) return `${head}Open\n\n[Connection to ${dst} closed by foreign host]`;
-      return `${head}Open${beginLogin(s.io, d, dst, 'telnet', undefined, (dev, prio) => s.spawn(dev, prio))}`;
+      if (port !== 23) {
+        new SessionLink(d, result, 'telnet').closeFromServer();
+        return `${head}Open\n\n[Connection to ${dst} closed by foreign host]`;
+      }
+      return `${head}Open${beginLogin(s.io, d, dst, 'telnet', undefined, (dev, prio) => s.spawn(dev, prio), result)}`;
     case 'refused':
       return `${head}\n% Connection refused by remote host`;
     case 'unreachable':

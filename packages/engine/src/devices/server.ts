@@ -1,7 +1,7 @@
 import type { SnmpMessage, TcpPacket, TransferMessage, UdpPacket } from '../core/frames';
 import { AaaServerService } from '../services/aaa-server';
 import { ZoneSet, loadZones } from '../services/dns';
-import { LIMITED_BROADCAST } from './ip-device';
+import { LIMITED_BROADCAST, type SynTiming } from './ip-device';
 import { formatVarbind, translateOid } from '../services/snmp';
 import { Pc } from './pc';
 
@@ -33,6 +33,11 @@ export class Server extends Pc {
   constructor(hostname: string) {
     super(hostname);
     this.aaa = new AaaServerService(() => this.now);
+  }
+
+  /** Linux (tcp_syn_retries 6): SYNs at 0, 1, 3, 7, 15, 31 and 63 s, giving up at 127 s. */
+  protected override get synTiming(): SynTiming {
+    return { rto: 1_000, retries: 6 };
   }
 
   protected override get listeningPorts(): readonly number[] {

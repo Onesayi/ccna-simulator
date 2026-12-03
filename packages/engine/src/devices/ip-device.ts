@@ -8,8 +8,9 @@ import {
   type Ipv4Address,
   type MacAddress,
 } from '../core/addressing';
-import type { ArpPacket, DnsMessage, DnsType, Frame, IpPacket, Packet, TcpPacket, TftpMessage, TransferMessage, UdpPacket } from '../core/frames';
+import type { ArpPacket, DnsMessage, DnsType, Frame, IpPacket, Packet, TcpData, TcpPacket, TftpMessage, TransferMessage, UdpPacket } from '../core/frames';
 import type { ScheduledEvent } from '../core/scheduler';
+import { TcpStack, type Tcb, type TcpEvent } from '../core/tcp';
 import { Ipv6Stack } from '../ipv6/stack';
 import { Device, type Interface } from './device';
 
@@ -17,9 +18,23 @@ import { Device, type Interface } from './device';
 export const ICMP_TIMEOUT_MS = 2_000;
 /** How long an unanswered ARP request stays pending before queued packets are dropped. */
 export const ARP_TIMEOUT_MS = 2_000;
-/** How long a TCP connection attempt waits for a SYN-ACK. */
-export const TCP_TIMEOUT_MS = 4_000;
-const TCP_RETRANSMIT_MS = 1_000;
+/**
+ * How a host retries a SYN: the first retransmission after `rto`, doubling each time, giving up
+ * after `giveUpMs` (or after `retries` retransmissions and one more doubled wait).
+ */
+export interface SynTiming {
+  rto: number;
+  retries?: number;
+  giveUpMs?: number;
+}
+
+/** When the SYNs of a connection attempt go out (ms after the first), and when it gives up. */
+export function synSchedule(t: SynTiming): { resend: number[]; giveUp: number } {
+  const giveUp = t.giveUpMs ?? t.rto * (2 ** ((t.retries ?? 0) + 1) - 1);
+  const resend: number[] = [];
+  for (let at = t.rto, gap = t.rto; at < giveUp; gap *= 2, at += gap) resend.push(at);
+  return { resend, giveUp };
+}
 export const LIMITED_BROADCAST: Ipv4Address = '255.255.255.255';
 
 export type PingStatus = 'pending' | 'success' | 'timeout' | 'unreachable' | 'ttl-exceeded' | 'no-route';
@@ -63,6 +78,12 @@ export interface ConnectResult {
   status: ConnectStatus;
   /** Who sent the ICMP error, for `unreachable`. */
   from?: Ipv4Address;
+  /** Our source port. */
+  localPort: number;
+  /** The connection, once the handshake completed. Close it with `tcpClose` when done. */
+  conn?: Tcb;
+  /** Virtual time the attempt took: up to the SYN-ACK, the reset, the error or the timeout. */
+  elapsedMs?: number;
 }
 
 /** The outcome of one DNS query: the server's reply, or why there was none. */
@@ -160,6 +181,20 @@ export abstract class IpDevice extends Device {
   protected get listeningPorts(): readonly number[] {
     return [];
   }
+  /** The ports `show tcp brief all` and `netstat` list as listening. */
+  get tcpListening(): readonly number[] {
+    return this.listeningPorts;
+  }
+  /** SYN retransmission: IOS waits 2 s and doubles until `ip tcp synwait-time` (30 s). */
+  protected get synTiming(): SynTiming {
+    return { rto: 2_000, giveUpMs: 30_000 };
+  }
+  /** The receive window this host advertises: 4128 bytes on IOS. */
+  protected get tcpWindow(): number {
+    return 4128;
+  }
+  /** Connections this host is part of. */
+  readonly tcp: TcpStack;
 
   /** Hop limit for locally originated IPv6 packets: 64 on IOS, 128 on Windows. */
   protected readonly ipv6HopLimit: number = 64;
@@ -177,6 +212,14 @@ export abstract class IpDevice extends Device {
   constructor(hostname: string) {
     super(hostname);
     const device = this;
+    this.tcp = new TcpStack({
+      now: () => this.now,
+      accepts: (port, src) => this.acceptsConnection({ kind: 'tcp', src, dst: '0.0.0.0', ttl: 0, srcPort: 0, dstPort: port, flags: 'syn' }),
+      send: (seg) => this.sendIp({ kind: 'tcp', ttl: this.initialTtl, ...seg }),
+      get window() {
+        return device.tcpWindow;
+      },
+    });
     this.ipv6 = new Ipv6Stack({
       interfaces: this.interfaces,
       routing: () => this.routesIpv6,
@@ -433,35 +476,78 @@ export abstract class IpDevice extends Device {
     return result;
   }
 
-  /** Opens a TCP connection (SYN, then SYN-ACK or RST). The result fills in as the topology runs. */
-  connect(dst: Ipv4Address, port: number, timeoutMs = TCP_TIMEOUT_MS): ConnectResult {
+  /**
+   * Opens a TCP connection with the three-way handshake: SYN, then SYN-ACK (and our ACK: `open`),
+   * RST (`refused`) or an ICMP error (`unreachable`). An unanswered SYN is resent on the host's
+   * schedule until it gives up (`timeout`). The result fills in as the topology runs; close an
+   * open connection with `tcpClose` when done with it.
+   */
+  connect(dst: Ipv4Address, port: number, giveUpMs?: number): ConnectResult {
     ipToInt(dst);
-    const result: ConnectResult = { destination: dst, port, status: 'pending' };
     const srcPort = this.nextPort++;
+    const result: ConnectResult = { destination: dst, port, status: 'pending', localPort: srcPort };
+    const { resend, giveUp } = synSchedule({ ...this.synTiming, ...(giveUpMs !== undefined ? { giveUpMs } : {}) });
     this.schedule(0, `connect ${dst}:${port}`, () => {
-      this.expect(`tcp:${srcPort}`, timeoutMs, (reply) => {
-        if (!reply) result.status = 'timeout';
-        else if (reply.kind === 'tcp') result.status = reply.flags === 'syn-ack' ? 'open' : 'refused';
-        else Object.assign(result, { status: 'unreachable', from: reply.src });
+      const started = this.now;
+      let local: Ipv4Address | undefined;
+      const syn = (src: Ipv4Address): IpPacket => {
+        local = src;
+        return { kind: 'tcp', ttl: this.initialTtl, ...this.tcp.open(src, srcPort, dst, port) };
+      };
+      const drop = () => {
+        const t = local && this.tcp.find(local, srcPort, dst, port);
+        if (t) this.tcp.forget(t);
+      };
+      this.expect(`tcp:${srcPort}`, giveUp, (reply) => {
+        result.elapsedMs = this.now - started;
+        if (!reply) {
+          result.status = 'timeout';
+          drop();
+        } else if (reply.kind === 'tcp') {
+          result.status = reply.flags === 'syn-ack' ? 'open' : 'refused';
+          if (result.status === 'open') result.conn = this.tcp.find(reply.dst, srcPort, dst, port);
+        } else {
+          Object.assign(result, { status: 'unreachable', from: reply.src });
+          drop();
+        }
       });
-      const syn = (src: Ipv4Address): IpPacket => ({ kind: 'tcp', src, dst, ttl: this.initialTtl, srcPort, dstPort: port, flags: 'syn' });
       if (!this.originate(dst, syn)) {
         this.forget(`tcp:${srcPort}`);
+        drop();
         result.status = 'no-route';
+        result.elapsedMs = 0;
         return;
       }
-      // TCP retransmits an unanswered SYN, which covers the packets routers drop while they ARP.
-      const retransmit = (at: number): void => {
-        if (at >= timeoutMs) return;
-        this.schedule(TCP_RETRANSMIT_MS, `connect ${dst}:${port} retransmit`, () => {
-          if (result.status !== 'pending') return;
-          this.originate(dst, syn);
-          retransmit(at + TCP_RETRANSMIT_MS);
+      // An unanswered SYN is sent again, which also covers the packets routers drop while they ARP.
+      for (const at of resend) {
+        this.schedule(at, `connect ${dst}:${port} retransmit`, () => {
+          if (result.status === 'pending') this.originate(dst, syn);
         });
-      };
-      retransmit(TCP_RETRANSMIT_MS);
+      }
     });
     return result;
+  }
+
+  /** Connects, runs the network until the handshake settles, and closes again: a port check. */
+  probeTcp(dst: Ipv4Address, port: number): ConnectResult {
+    const r = this.connect(dst, port);
+    this.network?.run();
+    this.tcpClose(r);
+    return r;
+  }
+
+  /** Sends application data on an open connection. */
+  tcpSend(conn: ConnectResult | Tcb | undefined, data: TcpData): void {
+    const t = conn && 'state' in conn ? conn : conn?.conn;
+    if (t) this.tcp.send(t, data);
+  }
+
+  /** Closes a connection (FIN) and lets the teardown finish. */
+  tcpClose(conn: ConnectResult | Tcb | undefined): void {
+    const t = conn && 'state' in conn ? conn : conn?.conn;
+    if (!t) return;
+    this.tcp.close(t);
+    this.network?.run();
   }
 
   /**
@@ -483,7 +569,9 @@ export abstract class IpDevice extends Device {
       if (conn.status === 'refused') return { status: 'refused' };
       if (conn.status !== 'open') return { status: 'timeout' };
       const transfer: TransferMessage = { protocol: req.protocol, op: req.op, id, file: req.file, data: req.data, username: req.username, password: req.password };
-      this.originate(dst, (src) => ({ kind: 'tcp', src, dst, ttl: this.initialTtl, srcPort, dstPort: port, flags: 'psh', transfer }));
+      this.originate(dst, (src) => ({ kind: 'tcp', src, dst, ttl: this.initialTtl, srcPort: conn.localPort, dstPort: port, flags: 'psh', transfer }));
+      this.network?.run();
+      this.tcpClose(conn);
     }
     this.network?.run();
     const reply = this.transferReplies.get(id);
@@ -548,7 +636,7 @@ export abstract class IpDevice extends Device {
   /** Sends a locally generated packet, sourced from the exit interface. Returns false when there is no route at all. */
   protected originate(dst: Ipv4Address, build: (src: Ipv4Address) => IpPacket): boolean {
     const marked = (src: Ipv4Address): IpPacket => {
-      const p = build(src);
+      const p = this.numbered(build(src));
       return this.marking && p.dscp === undefined ? { ...p, dscp: this.marking } : p;
     };
     if (this.ownsIp(dst)) {
@@ -563,8 +651,14 @@ export abstract class IpDevice extends Device {
     return true;
   }
 
+  /** TCP segments of a tracked connection get its sequence numbers. */
+  private numbered(p: IpPacket): IpPacket {
+    return p.kind === 'tcp' && p.flow === undefined ? this.tcp.stamp(p) : p;
+  }
+
   /** Routes a packet we built ourselves (replies, relayed DHCP). Locally generated traffic skips outbound ACLs. */
-  protected sendIp(p: IpPacket): void {
+  protected sendIp(packet: IpPacket): void {
+    const p = this.numbered(packet);
     if (this.ownsIp(p.dst)) {
       this.schedule(0, `local ${p.dst}`, () => this.deliverLocal(p));
       return;
@@ -614,15 +708,20 @@ export abstract class IpDevice extends Device {
       return this.resolveWaiter(o?.kind === 'tcp' ? `tcp:${o.srcPort}` : `icmp:${p.id}:${p.seq}`, p);
     }
     if (p.kind === 'tcp') {
-      if (p.flags === 'psh' && p.transfer?.op === 'reply') return void this.transferReplies.set(p.transfer.id, p.transfer);
-      if (p.flags === 'psh') return this.handleTcpData(p);
-      if (p.flags !== 'syn') return this.resolveWaiter(`tcp:${p.dstPort}`, p);
-      const flags = this.acceptsConnection(p) ? 'syn-ack' : 'rst';
-      return this.sendIp({ kind: 'tcp', src: p.dst, dst: p.src, ttl: this.initialTtl, srcPort: p.dstPort, dstPort: p.srcPort, flags });
+      const ev = this.tcp.receive(p);
+      return this.tcpEvent(p, ev);
     }
     if (p.kind === 'udp' && p.tftp && p.dstPort !== 69) return void this.transferReplies.set(p.tftp.id, p.tftp);
     if (p.kind === 'udp' && p.dns?.response && p.srcPort === 53) return this.receiveDnsReply(p);
     if (p.kind === 'udp') this.handleUdp(p);
+  }
+
+  private tcpEvent(p: TcpPacket, ev: TcpEvent): void {
+    if (ev.type === 'open' || ev.type === 'refused') return this.resolveWaiter(`tcp:${p.dstPort}`, p);
+    // Telnet, SSH and HTTP data only feeds the capture: the sessions run directly between the shells.
+    if (p.flags !== 'psh') return;
+    if (p.transfer?.op === 'reply') return void this.transferReplies.set(p.transfer.id, p.transfer);
+    if (p.transfer || p.tacacs) this.handleTcpData(p);
   }
 
   private forward(p: IpPacket, ingress: Interface): void {
@@ -642,6 +741,8 @@ export abstract class IpDevice extends Device {
   private icmpError(type: 'time-exceeded' | 'unreachable', p: IpPacket, ingress: Interface): void {
     if (p.kind === 'ospf' || p.kind === 'vrrp' || p.kind === 'udp') return;
     if (p.kind === 'icmp' && p.type !== 'echo-request' && p.type !== 'echo-reply') return;
+    // `no ip unreachables`: drop silently, so the sender has to time out.
+    if (type === 'unreachable' && ingress.unreachables === false) return;
     const path = this.lookup(p.src);
     const src = ingress.ip?.address;
     if (!path || !src) return;
@@ -656,9 +757,10 @@ export abstract class IpDevice extends Device {
     const entry = this.arpTable.get(arpTarget);
     if (entry && entry.iface === iface) return this.transmitL3(iface, entry.mac, p);
 
-    // Protocols with their own retransmission (TACACS+ over TCP, RADIUS, SNMP, CAPWAP, DNS, file transfers) survive
-    // the dropped first packet on IOS, so they wait for ARP here instead of modeling retries.
-    const hold = this.queueDuringArp || (p.kind === 'tcp' && (p.tacacs ?? p.transfer) !== undefined) || (p.kind === 'udp' && (p.radius ?? p.snmp ?? p.capwap ?? p.tftp ?? p.dns) !== undefined);
+    // Protocols with their own retransmission (RADIUS, SNMP, CAPWAP, DNS, TFTP, and TCP once the SYN is through)
+    // survive the dropped first packet on IOS, so they wait for ARP here instead of modeling retries.
+    // A SYN is dropped like a ping, and the connection retransmits it.
+    const hold = this.queueDuringArp || (p.kind === 'tcp' && p.flags !== 'syn' && p.flow === undefined) || (p.kind === 'udp' && (p.radius ?? p.snmp ?? p.capwap ?? p.tftp ?? p.dns) !== undefined);
     const queue = this.pendingArp.get(arpTarget);
     if (queue) {
       if (hold) queue.push(p);

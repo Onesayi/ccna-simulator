@@ -22,6 +22,7 @@ import { HSRP_COMMANDS } from './commands-hsrp';
 import { FHRP_COMMANDS } from './commands-fhrp';
 import { FILE_COMMANDS, applyConfigLines } from './commands-files';
 import { RELOAD_COMMANDS } from './commands-reload';
+import { TCP_COMMANDS } from './commands-tcp';
 import { DNS_COMMANDS, resolveHost, unknownWord } from './commands-dns';
 import { telnet } from './commands-services';
 import { Interaction, type Shell } from './remote';
@@ -776,6 +777,7 @@ const COMMANDS: Command[] = [
   ...AAA_COMMANDS,
   ...SNMP_COMMANDS,
   ...DNS_COMMANDS,
+  ...TCP_COMMANDS,
 ];
 
 /** An IPv6 address, an IPv4 address, or a host name to resolve first. */

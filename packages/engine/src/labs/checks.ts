@@ -271,8 +271,7 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
     }
     case 'connect': {
       const from = ipDevice(device(check.from));
-      const r = from.connect(check.to, check.port);
-      from.network?.run();
+      const r = from.probeTcp(check.to, check.port);
       const open = r.status === 'open';
       if (check.expect === 'open') return open ? ok : fail(`${from.hostname} cannot open port ${check.port} on ${check.to} (${r.status})`);
       return open ? fail(`${from.hostname} can still open port ${check.port} on ${check.to}`) : ok;
@@ -527,8 +526,7 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
     }
     case 'remoteLogin': {
       const from = ipDevice(device(check.from));
-      const r = from.connect(check.to, check.protocol === 'ssh' ? 22 : 23);
-      from.network?.run();
+      const r = from.probeTcp(check.to, check.protocol === 'ssh' ? 22 : 23);
       const target = deviceAt(from, check.to);
       const result = r.status === 'open' && target ? target.login('vty', check.protocol, check.username, check.password) : undefined;
       const what = `${check.protocol === 'ssh' ? 'SSH' : 'Telnet'} to ${check.to}`;

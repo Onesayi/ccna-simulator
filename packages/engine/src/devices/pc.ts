@@ -1,3 +1,4 @@
+import type { SynTiming } from './ip-device';
 import type { TrafficFlow } from '../services/traffic';
 import { BROADCAST_MAC, ipToInt, isValidIp, type Ipv4Address } from '../core/addressing';
 import { ALL_NODES, ipv6MulticastMac, ipv6Network, isLinkLocal, normaliseIpv6, type Ipv6Address } from '../core/ipv6';
@@ -37,6 +38,13 @@ export class Pc extends IpDevice {
   protected override readonly ipv6HopLimit = 128;
   protected override get listeningPorts(): readonly number[] {
     return [80, 443];
+  }
+  /** Windows resends a SYN after 3 s and 6 s, then gives up 21 s after the first. */
+  protected override get synTiming(): SynTiming {
+    return { rto: 3_000, retries: 2 };
+  }
+  protected override get tcpWindow(): number {
+    return 64240;
   }
   /** True when the address comes from DHCP rather than static configuration. */
   dhcp = false;

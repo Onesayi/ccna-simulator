@@ -9,7 +9,7 @@ import { NtpClock } from '../services/ntp';
 import { SnmpAgent } from '../services/snmp';
 import { buildMib } from '../services/snmp-mib';
 import { rebuildInPlace, type Interface } from './device';
-import { IpDevice, LIMITED_BROADCAST } from './ip-device';
+import { IpDevice, LIMITED_BROADCAST, type SynTiming } from './ip-device';
 
 /** `ip http server`, `ip http secure-server` and `restconf`. */
 export interface HttpConfig {
@@ -121,6 +121,8 @@ export abstract class IosDevice extends IpDevice {
   configDirty = false;
   /** The startup-config was skipped at the last boot (empty NVRAM, or register 0x2142). */
   bootedBlank = false;
+  /** `ip tcp synwait-time`: how long an outgoing connection waits for its SYN-ACK. */
+  synWaitSeconds = 30;
 
   constructor(hostname: string) {
     super(hostname);
@@ -195,6 +197,10 @@ export abstract class IosDevice extends IpDevice {
       version: this.software,
       chassisId: this.interfaces[0]!.mac,
     };
+  }
+
+  protected override get synTiming(): SynTiming {
+    return { rto: 2_000, giveUpMs: this.synWaitSeconds * 1000 };
   }
 
   protected override get listeningPorts(): readonly number[] {
