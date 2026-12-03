@@ -210,3 +210,25 @@ describe('progress', () => {
     });
   });
 });
+
+describe('TCP and archive labs', () => {
+  beforeEach(() => resetMacAllocator());
+
+  it('starts the timeout lab with a SYN-ACK that never comes back', () => {
+    const run = new LabRun(LABS.find((l) => l.id === 'tcp-timeout-troubleshoot')!);
+    const pc = run.device('PC1') as Pc;
+    const r = pc.probeTcp('10.2.2.100', 80);
+    expect(r.status).toBe('timeout');
+    expect(r.elapsedMs).toBe(21_000);
+  });
+
+  it('starts the replace lab with the known-good copy in flash and a broken LAN', () => {
+    const run = new LabRun(LABS.find((l) => l.id === 'config-replace-rollback')!);
+    const cli = new CliSession(run.device('R1'), { loggedIn: true, privilege: 15 });
+    expect(cli.execute('show archive config differences flash:known-good.cfg system:running-config')).toContain('+hostname EDGE');
+    cli.execute('copy flash:known-good.cfg running-config');
+    expect(cli.execute('')).toContain('bytes copied');
+    // A merge keeps the added lines.
+    expect(cli.execute('show running-config')).toContain('access-list 10 deny');
+  });
+});

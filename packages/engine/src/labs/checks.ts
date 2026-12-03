@@ -8,6 +8,7 @@ import { Router } from '../devices/router';
 import { Switch } from '../devices/switch';
 import { IosDevice } from '../devices/ios-device';
 import { deviceAt } from '../cli/remote';
+import { configFile } from '../cli/commands-files';
 import { Server } from '../devices/server';
 import { LightweightAp } from '../devices/ap';
 import { WirelessController, wlanSecurity } from '../devices/wlc';
@@ -274,7 +275,9 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       const r = from.probeTcp(check.to, check.port);
       const open = r.status === 'open';
       if (check.expect === 'open') return open ? ok : fail(`${from.hostname} cannot open port ${check.port} on ${check.to} (${r.status})`);
-      return open ? fail(`${from.hostname} can still open port ${check.port} on ${check.to}`) : ok;
+      if (open) return fail(`${from.hostname} can still open port ${check.port} on ${check.to}`);
+      if (check.how && r.status !== check.how) return fail(`The connection from ${from.hostname} to ${check.to} port ${check.port} fails, but with ${r.status}`);
+      return ok;
     }
     case 'ipv6Address': {
       const d = ipDevice(device(check.device));
@@ -799,6 +802,28 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       };
       if (check.via && !d.transferLog.some(uploaded)) return fail(`${check.file} was not uploaded with ${check.via.toUpperCase()}`);
       return ok;
+    }
+    case 'runningConfig': {
+      const d = iosOf(device(check.device));
+      const text = configFile(d);
+      if (check.contains && !text.includes(check.contains)) return fail(`The running configuration of ${d.hostname} does not contain "${check.contains}"`);
+      if (check.lacks && text.includes(check.lacks)) return fail(`The running configuration of ${d.hostname} still contains "${check.lacks}"`);
+      return ok;
+    }
+    case 'archive': {
+      const d = iosOf(device(check.device));
+      const a = d.archive;
+      if (check.path !== undefined && !a.path?.includes(check.path)) return fail(a.path ? `${d.hostname} archives to ${a.path}` : `${d.hostname} has no archive path`);
+      if (check.writeMemory && !a.writeMemory) return fail(`${d.hostname} does not archive when the configuration is saved`);
+      if (check.timePeriod !== undefined && a.timePeriod !== check.timePeriod) return fail(`${d.hostname} does not archive every ${check.timePeriod} minutes`);
+      if (check.logging && !a.log.enabled) return fail(`The configuration change logger is not enabled on ${d.hostname}`);
+      if (check.minFiles !== undefined && a.list().length < check.minFiles) return fail(`${d.hostname} has ${a.list().length} archive file(s)`);
+      return ok;
+    }
+    case 'revertPending': {
+      const d = iosOf(device(check.device));
+      if (check.pending) return d.revert ? ok : fail(`No rollback timer is running on ${d.hostname}`);
+      return d.revert ? fail(`A rollback is still pending on ${d.hostname}: confirm the change`) : ok;
     }
     case 'startupConfig': {
       const d = iosOf(device(check.device));
