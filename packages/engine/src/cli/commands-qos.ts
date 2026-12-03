@@ -301,6 +301,10 @@ export const QOS_COMMANDS: Command[] = [
   // Link speed
   { syntax: 'speed <value>', modes: IF_MODES, help: '10 | 100 | 1000 | auto: port speed in Mbps', choices: ['10', '100', '1000', 'auto'], run: (s, [v]) => setSpeed(s, v!) },
   { syntax: 'no speed', modes: IF_MODES, help: 'Back to auto', run: (s) => setSpeed(s, 'auto') },
+  // Duplex is always negotiated to full here; the command is accepted so saved configurations load.
+  { syntax: 'duplex <mode>', modes: IF_MODES, help: 'auto | full | half', choices: ['auto', 'full', 'half'], run: (_s, [m]) => {
+    if (!['auto', 'full', 'half'].includes(m!.toLowerCase())) throw new Error(INVALID);
+  } },
   { syntax: 'show interfaces <name>', modes: EXEC, help: 'Interface state, load and output queue', run: (s, [name]) => showInterfaceDetail(requireRouter(s).iface(name!)) },
   { syntax: 'show interfaces <type> <number>', modes: EXEC, help: 'Interface state, load and output queue', run: (s, [t, n]) => showInterfaceDetail(requireRouter(s).iface(t! + n!)) },
   { syntax: 'clear counters', modes: ['privileged'], help: 'Reset interface and QoS counters', run: (s) => {

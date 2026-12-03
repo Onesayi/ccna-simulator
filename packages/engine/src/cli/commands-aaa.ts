@@ -102,6 +102,10 @@ function showTacacs(s: Session): string {
 
 export const AAA_COMMANDS: Command[] = [
   { syntax: 'aaa new-model', modes: ['config'], help: 'Enable AAA (method lists for login, authorization and accounting)', run: (s) => void (requireIos(s).aaa.newModel = true) },
+  // IOS writes this line once AAA is on; accepted so a saved configuration loads.
+  { syntax: 'aaa session-id <type>', modes: ['config'], help: 'common | unique', choices: ['common', 'unique'], run: (_s, [t]) => {
+    if (!['common', 'unique'].includes(t!.toLowerCase())) throw new Error(INVALID);
+  } },
   { syntax: 'no aaa new-model', modes: ['config'], help: 'Back to line passwords and login local', run: (s) => void (requireIos(s).aaa.newModel = false) },
   { syntax: 'aaa authentication login <list> <methods...>', modes: ['config'], help: 'default|<name> then group radius|tacacs+|<group>, local, line, enable, none', run: (s, [list, m]) => {
     aaaOn(s).login.set(list!, parseMethods(m!.split(/\s+/)));

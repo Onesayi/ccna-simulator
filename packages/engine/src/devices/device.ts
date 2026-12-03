@@ -258,6 +258,24 @@ export function shortName(name: string): string {
 
 let deviceCounter = 0;
 
+/** Set while `rebuildInPlace` runs: the next device constructed re-initialises this one instead. */
+let reviving: Device | undefined;
+
+/**
+ * Re-runs a device's constructors on the existing object, as a power cycle would: every field goes
+ * back to its factory value, but the object (its id, and everything that refers to it) stays the
+ * same. The base constructor hands back the old object, so every subclass field initialiser and
+ * constructor body runs against it and the closures they create point at it.
+ */
+export function rebuildInPlace(device: Device, build: () => Device): void {
+  reviving = device;
+  try {
+    build();
+  } finally {
+    reviving = undefined;
+  }
+}
+
 export abstract class Device {
   abstract readonly kind: DeviceKind;
   /** Stable identity: survives `hostname` changes, so the UI and topology can key on it. */
@@ -267,7 +285,14 @@ export abstract class Device {
   /** Syslog-style messages, shown in the device console and the log panel. */
   readonly log: string[] = [];
 
-  constructor(public hostname: string) {}
+  constructor(public hostname: string) {
+    if (reviving) {
+      const again = reviving;
+      reviving = undefined;
+      // eslint-disable-next-line no-constructor-return
+      return again as this;
+    }
+  }
 
   attach(topology: Topology): void {
     this.topology = topology;
@@ -351,6 +376,11 @@ export abstract class Device {
 
   /** End of a convergence round. Returns true when state changed and another round is needed. */
   settle(): boolean {
+    return false;
+  }
+
+  /** The virtual clock moved: run anything that was waiting for a time (a scheduled reload). True when something happened. */
+  runTimers(): boolean {
     return false;
   }
 }

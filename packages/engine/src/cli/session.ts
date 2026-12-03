@@ -20,7 +20,8 @@ import { SNMP_COMMANDS } from './commands-snmp';
 import { MANAGEMENT_COMMANDS } from './commands-management';
 import { HSRP_COMMANDS } from './commands-hsrp';
 import { FHRP_COMMANDS } from './commands-fhrp';
-import { FILE_COMMANDS } from './commands-files';
+import { FILE_COMMANDS, applyConfigLines } from './commands-files';
+import { RELOAD_COMMANDS } from './commands-reload';
 import { DNS_COMMANDS, resolveHost, unknownWord } from './commands-dns';
 import { telnet } from './commands-services';
 import { Interaction, type Shell } from './remote';
@@ -105,14 +106,122 @@ export class CliSession implements Shell, Session {
   readonly io = new Interaction();
   readonly remote: boolean;
   closed = false;
+  /** Set by `reload`: the device restarts once the command's output is done. */
+  reloadRequested?: string;
+  /** The device's boot count this session last saw; a different one means the device reloaded under us. */
+  private seenBoot: number;
+  /** ROMMON's prompt counter (`rommon 1 >`). */
+  private rommonLine = 1;
 
   constructor(
     readonly device: Device,
     options: CliOptions = {},
   ) {
     this.remote = options.remote ?? false;
+    this.seenBoot = device instanceof IosDevice ? device.bootCount : 0;
+    if (device instanceof IosDevice && device.inRommon && !this.remote) return;
     if ((options.privilege ?? 1) >= 15) this.mode = 'privileged';
     if (!this.remote && !options.loggedIn && device instanceof IosDevice && device.consoleLoginRequired) this.consoleLogin(device);
+  }
+
+  /** True when the device reloaded since this session last looked. */
+  private get rebooted(): boolean {
+    return this.device instanceof IosDevice && this.device.bootCount !== this.seenBoot;
+  }
+
+  /**
+   * The device came back from a reload: a telnet or SSH session is gone; the console prints the
+   * boot messages and starts again at user EXEC (or the login prompt, or ROMMON).
+   */
+  private afterBoot(): string {
+    const d = this.device as IosDevice;
+    this.seenBoot = d.bootCount;
+    this.resetContext();
+    this.io.pending = undefined;
+    this.io.remote = undefined;
+    if (this.remote) {
+      this.closed = true;
+      return '';
+    }
+    this.rommonLine = 1;
+    if (d.inRommon) return d.bootText;
+    const out = [...(d.shutdownNotice ? [d.shutdownNotice.trimStart()] : []), d.bootText, ...d.log];
+    d.shutdownNotice = undefined;
+    const ready = (): string => {
+      const done = '\nPress RETURN to get started!\n';
+      if (!d.consoleLoginRequired) return done;
+      this.consoleLogin(d);
+      return `${done}\n\nUser Access Verification\n`;
+    };
+    if (d.bootedBlank) {
+      out.push('', '         --- System Configuration Dialog ---', '');
+      const dialog = (answer: string): string => {
+        const a = answer.toLowerCase();
+        if (a === 'no' || a === 'n') return ready();
+        if (a === 'yes' || a === 'y') return `% Setup mode is not part of the simulator: configure ${d.hostname} from the CLI.\n${ready()}`;
+        this.io.ask('Would you like to enter the initial configuration dialog? [yes/no]: ', dialog);
+        return "% Please answer 'yes' or 'no'.";
+      };
+      this.io.ask('Would you like to enter the initial configuration dialog? [yes/no]: ', dialog);
+    } else out.push(ready());
+    return out.join('\n');
+  }
+
+  private resetContext(): void {
+    this.mode = 'user';
+    this.currentInterface = this.currentRange = this.currentVlan = this.currentOspf = this.currentPool = undefined;
+    this.currentAcl = this.currentArpAcl = this.currentLine = this.currentAaaServer = this.currentAaaGroup = undefined;
+    this.currentRaGuard = this.currentClassMap = this.currentPolicyMap = this.currentPolicyClass = undefined;
+  }
+
+  /** Output that arrived without a command: the device reloaded on a timer, or a telnet session it hosted ended. */
+  drain(): string {
+    if (this.rebooted) return this.afterBoot();
+    return this.io.drain();
+  }
+
+  /**
+   * Ctrl+Break on the console. Within a minute of a router booting it stops the boot in ROMMON,
+   * the first step of password recovery. At any other time IOS ignores it.
+   */
+  sendBreak(): string {
+    const d = this.device;
+    if (this.remote || !(d instanceof Router) || d.inRommon) return '';
+    if ((d.network?.scheduler.now ?? 0) - d.bootedAt > BREAK_WINDOW_MS) return '';
+    d.reload('power-on', { rommon: true });
+    return this.afterBoot();
+  }
+
+  /** ROMMON, the router's boot monitor: enough of it for password recovery. */
+  private rommon(line: string): string {
+    const d = this.device as Router;
+    const words = line.trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return '';
+    this.rommonLine++;
+    const [cmd = '', arg] = words;
+    switch (cmd.toLowerCase()) {
+      case 'confreg': {
+        if (!arg) return `Configuration Summary\n(Virtual Configuration Register: ${IosDevice.register(d.nextConfigRegister)})`;
+        const value = /^0x[0-9a-f]{1,4}$/i.test(arg) ? parseInt(arg, 16) : NaN;
+        if (Number.isNaN(value)) return `monitor: bad configuration register value "${arg}"`;
+        d.nextConfigRegister = value;
+        return '\nYou must reset or power cycle for new config to take effect';
+      }
+      case 'reset':
+      case 'boot':
+      case 'i':
+        d.inRommon = false;
+        d.reload('power-on');
+        d.network?.converge();
+        return this.afterBoot();
+      case 'dir':
+        return [`         File size           Checksum   File name`, `   33591768 bytes (0x2008f58)   0x5c4a   ${d.imageName}`, ...[...d.flash].map(([n, data]) => `${String(data.length).padStart(11)} bytes                0x0000   ${n}`)].join('\n');
+      case 'help':
+      case '?':
+        return ['boot               boot up an external process', 'confreg            configuration register utility', 'dir                list files in file system', 'help               monitor builtin command help', 'reset              system reset'].join('\n');
+      default:
+        return `monitor: command "${cmd}" not found`;
+    }
   }
 
   /** Asks for console credentials; the session gets a prompt only once they check out. */
@@ -148,6 +257,7 @@ export class CliSession implements Shell, Session {
   }
 
   get prompt(): string {
+    if (this.io.prompt === undefined && this.device instanceof IosDevice && this.device.inRommon && !this.remote) return `rommon ${this.rommonLine} > `;
     return this.io.prompt ?? `${this.device.hostname}${PROMPT_SUFFIX[this.mode]}`;
   }
 
@@ -164,6 +274,21 @@ export class CliSession implements Shell, Session {
   }
 
   execute(line: string): string {
+    // The device reloaded while this session was idle (a timer, or a reload from another session).
+    if (this.rebooted) return this.afterBoot();
+    if (this.device instanceof IosDevice && this.device.inRommon && !this.remote && !this.io.active) return this.rommon(line);
+    const out = this.run(line);
+    const reason = this.reloadRequested;
+    if (reason === undefined || !(this.device instanceof IosDevice)) return out;
+    this.reloadRequested = undefined;
+    const by = this.remote ? 'vty0' : 'console';
+    this.device.reload(reason);
+    this.device.network?.converge();
+    const notice = `%SYS-5-RELOAD: Reload requested by ${by}. Reload Reason: ${reason}.`;
+    return [out, notice, this.afterBoot()].filter(Boolean).join('\n');
+  }
+
+  private run(line: string): string {
     if (this.io.active) {
       const logged = this.device.log.length;
       const remote = this.io.remote !== undefined;
@@ -208,6 +333,7 @@ export class CliSession implements Shell, Session {
     const outputs: string[] = [];
     // In `interface range` mode an interface command runs once per port; anything else runs once.
     const targets = this.mode === 'config-if-range' && match.cmd.modes.includes('config-if-range') && this.currentRange ? this.currentRange : [this.currentInterface];
+    if (CONFIG_MODES.includes(this.mode) && this.device instanceof IosDevice) this.device.configDirty = true;
     for (const target of targets) {
       this.currentInterface = target;
       try {
@@ -241,6 +367,8 @@ export class CliSession implements Shell, Session {
       const ok = tokens.every((tok, i) => {
         const w = words[i] ?? '';
         if (tok.endsWith('...>')) return args.push(words.slice(i).join(' ')), true;
+        // A sequence number is a number: "line con 0" in an ACL sub-mode is a global command, not entry "line".
+        if (tok === '<seq>') return /^\d+$/.test(w) && (args.push(w), true);
         if (tok.startsWith('<')) return args.push(w), true;
         return tok.startsWith(w.toLowerCase());
       });
@@ -330,6 +458,42 @@ export class CliSession implements Shell, Session {
     if (/encapsulation|ospf|nat|dhcp|access|helper|bandwidth|router-id|passive|network|default-information|auto-cost|ipv6|standby|vrrp|glbp/.test(c.syntax)) return !isSwitch;
     return true;
   }
+}
+
+/** How long after a boot starts a break still drops a router into ROMMON. */
+const BREAK_WINDOW_MS = 60_000;
+
+/** Replays configuration text from global configuration mode, as a boot does with the startup-config. */
+IosDevice.applyConfig = (d, text) => {
+  const shell = new CliSession(d, { remote: true, privilege: 15 });
+  // Warnings such as "% Login disabled on line" are not printed at boot; parse errors are.
+  return applyConfigLines(shell, bootConfig(text)).filter((l, i, all) => !l.startsWith('%') || /^% (Invalid|Incomplete|Ambiguous)/.test(l) || /^% (Invalid|Incomplete|Ambiguous)/.test(all[i + 1] ?? ''));
+};
+
+/**
+ * At boot, an interface the saved configuration does not shut is enabled: `shutdown` is the
+ * factory default only for interfaces that never appear. (A copy into running-config does not do this.)
+ */
+export function bootConfig(text: string): string {
+  const out: string[] = [];
+  let inInterface = false;
+  let shut = false;
+  const close = () => {
+    if (inInterface && !shut) out.push(' no shutdown');
+    inInterface = false;
+  };
+  for (const line of text.split('\n')) {
+    if (!line.startsWith(' ')) {
+      close();
+      if (/^interface /.test(line)) {
+        inInterface = true;
+        shut = false;
+      }
+    } else if (inInterface && line.trim() === 'shutdown') shut = true;
+    out.push(line);
+  }
+  close();
+  return out.join('\n');
 }
 
 /** A command, plus one grammar line per keyword its last argument takes ("switchport mode access"). */
@@ -605,6 +769,7 @@ const COMMANDS: Command[] = [
   ...HSRP_COMMANDS,
   ...FHRP_COMMANDS,
   ...FILE_COMMANDS,
+  ...RELOAD_COMMANDS,
   ...L2_SECURITY_COMMANDS,
   ...L2_TRAFFIC_COMMANDS,
   ...QOS_COMMANDS,

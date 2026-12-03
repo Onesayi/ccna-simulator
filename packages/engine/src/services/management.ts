@@ -15,6 +15,8 @@ export interface LineConfig {
   loggingSynchronous?: boolean;
   /** `login authentication <list>`: an AAA method list instead of the default one. */
   authList?: string;
+  /** `access-class <acl> in`: the ACL that filters who may connect (VTY lines only). */
+  accessClass?: string;
   /** `authorization exec <list>`. */
   authorList?: string;
 }
@@ -129,6 +131,7 @@ export class Management {
       if (l.loggingSynchronous) out.push(' logging synchronous');
       if (l.login === 'line' && (vty || l.password !== undefined)) out.push(' login');
       if (l.login === 'local') out.push(' login local');
+      if (vty && l.accessClass) out.push(` access-class ${l.accessClass} in`);
       if (l.authorList) out.push(` authorization exec ${l.authorList}`);
       if (l.authList) out.push(` login authentication ${l.authList}`);
       if (vty && !(l.transport.size === 2)) out.push(` transport input ${l.transport.size === 0 ? 'none' : [...l.transport].join(' ')}`);
@@ -173,5 +176,18 @@ export function md5Crypt(pw: string): string {
     for (let i = 0; i < pw.length; i++) h = Math.imul(h ^ pw.charCodeAt(i) ^ round, 0x01000193) >>> 0;
     chars.push(CRYPT_CHARS[h % 64]!);
   }
-  return `$1$mERr$${chars.join('')}`;
+  const hash = `$1$mERr$${chars.join('')}`;
+  hashed.set(hash, pw);
+  return hash;
+}
+
+/** Secrets this simulator has hashed. A real router checks a login by hashing what was typed; here we remember. */
+const hashed = new Map<string, string>();
+
+/**
+ * The secret behind a type 5 hash, for `enable secret 5 <hash>` in a saved configuration. A hash
+ * this simulator never produced stands for a password nobody can type.
+ */
+export function fromMd5Crypt(hash: string): string {
+  return hashed.get(hash) ?? `(unknown hash ${hash})`;
 }

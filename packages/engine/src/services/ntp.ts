@@ -114,13 +114,23 @@ export class NtpClock {
     return this.resynced;
   }
 
+  /** Milliseconds the time zone adds to UTC. */
+  get zoneOffsetMs(): number {
+    return (this.timezone.hours * 60 + Math.sign(this.timezone.hours || 1) * this.timezone.minutes) * 60_000;
+  }
+
+  /** A device time (ms) in the local zone, as IOS prints dates: "10:15:02 UTC Sat Oct 3 2026" (with `.mmm` when asked). */
+  format(time: number, msec = false): string {
+    const local = new Date(time + this.zoneOffsetMs);
+    const pad = (n: number, w = 2) => String(n).padStart(w, '0');
+    const hms = `${pad(local.getUTCHours())}:${pad(local.getUTCMinutes())}:${pad(local.getUTCSeconds())}${msec ? `.${pad(local.getUTCMilliseconds(), 3)}` : ''}`;
+    return `${hms} ${this.timezone.name} ${DAYS[local.getUTCDay()]} ${MONTHS[local.getUTCMonth()]} ${local.getUTCDate()} ${local.getUTCFullYear()}`;
+  }
+
   /** `show clock`: "*10:15:02.123 UTC Sat Oct 3 2026". The star means the time is not authoritative. */
   showClock(detail = false): string {
-    const local = new Date(this.time + (this.timezone.hours * 60 + Math.sign(this.timezone.hours || 1) * this.timezone.minutes) * 60_000);
-    const pad = (n: number, w = 2) => String(n).padStart(w, '0');
-    const hms = `${pad(local.getUTCHours())}:${pad(local.getUTCMinutes())}:${pad(local.getUTCSeconds())}.${pad(local.getUTCMilliseconds(), 3)}`;
     const flag = this.synchronized || this.userSet ? '' : '*';
-    const line = `${flag}${hms} ${this.timezone.name} ${DAYS[local.getUTCDay()]} ${MONTHS[local.getUTCMonth()]} ${local.getUTCDate()} ${local.getUTCFullYear()}`;
+    const line = `${flag}${this.format(this.time, true)}`;
     if (!detail) return line;
     const source = this.synchronized ? 'Time source is NTP' : this.userSet ? 'Time source is user configuration' : 'No time source';
     return `${line}\n${source}`;

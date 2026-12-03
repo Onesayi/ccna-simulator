@@ -384,7 +384,10 @@ export class ServerShell extends PcShell {
   }
 
   private send(target: IosDevice, session: NetconfSession, text: string) {
-    return netconfMessage(target, session, text, { save: () => void (target.startupConfig = configFile(target)) });
+    return netconfMessage(target, session, text, { save: () => {
+      target.startupConfig = configFile(target);
+      target.configDirty = false;
+    } });
   }
 
   /** netconf-console (tail-f / netconf-console2): one session per run, one RPC per operation flag. */

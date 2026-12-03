@@ -231,6 +231,11 @@ export abstract class IpDevice extends Device {
   }
 
   /** ACL check for a packet entering or leaving `iface`. */
+  /** Whether a TCP SYN gets a SYN-ACK: something listens on the port (and, on IOS, the VTY access-class allows the source). */
+  protected acceptsConnection(p: TcpPacket): boolean {
+    return this.listeningPorts.includes(p.dstPort);
+  }
+
   protected permits(_iface: Interface, _dir: 'in' | 'out', _p: IpPacket): boolean {
     return true;
   }
@@ -612,7 +617,7 @@ export abstract class IpDevice extends Device {
       if (p.flags === 'psh' && p.transfer?.op === 'reply') return void this.transferReplies.set(p.transfer.id, p.transfer);
       if (p.flags === 'psh') return this.handleTcpData(p);
       if (p.flags !== 'syn') return this.resolveWaiter(`tcp:${p.dstPort}`, p);
-      const flags = this.listeningPorts.includes(p.dstPort) ? 'syn-ack' : 'rst';
+      const flags = this.acceptsConnection(p) ? 'syn-ack' : 'rst';
       return this.sendIp({ kind: 'tcp', src: p.dst, dst: p.src, ttl: this.initialTtl, srcPort: p.dstPort, dstPort: p.srcPort, flags });
     }
     if (p.kind === 'udp' && p.tftp && p.dstPort !== 69) return void this.transferReplies.set(p.tftp.id, p.tftp);

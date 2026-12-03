@@ -37,6 +37,32 @@ export function DeviceTerminal({ device }: { device: Device }) {
     term.writeln('');
     prompt();
 
+    // Output the device produces on its own: a scheduled reload booting, a remote session closing.
+    let executing = false;
+    const show = (out: string) => {
+      if (!out) return;
+      term.write('\r\n');
+      term.writeln(out);
+      prompt();
+      term.write(line);
+    };
+    const unsubscribe = useNetwork.subscribe((s, prev) => {
+      if (s.breaks !== prev.breaks) {
+        line = '';
+        show(shell.sendBreak?.() ?? '');
+      } else if (s.version !== prev.version && !executing) {
+        show(shell.drain?.() ?? '');
+      }
+    });
+    // Ctrl+Break (or Pause) sends a break, as a terminal emulator does on a console cable.
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.type === 'keydown' && (e.key === 'Pause' || e.key === 'Cancel')) {
+        useNetwork.getState().sendBreak();
+        return false;
+      }
+      return true;
+    });
+
     // While IOS "translates" a mistyped command it ignores the keyboard for a moment.
     let busy = false;
     const sub = term.onData((data) => {
@@ -45,8 +71,10 @@ export function DeviceTerminal({ device }: { device: Device }) {
         term.write('\r\n');
         if (line.trim() && !shell.masked) history.push(line);
         cursor = history.length;
+        executing = true;
         const out = shell.execute(line);
         touch();
+        executing = false;
         line = '';
         const lookup = FAILED_LOOKUP.exec(out);
         if (lookup) {
@@ -105,6 +133,7 @@ export function DeviceTerminal({ device }: { device: Device }) {
       }
     });
     return () => {
+      unsubscribe();
       resize.disconnect();
       sub.dispose();
       term.dispose();

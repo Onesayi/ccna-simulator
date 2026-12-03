@@ -6,7 +6,7 @@ const objective = (page: import('@playwright/test').Page, text: string) =>
 
 test('the catalog lists every lab by blueprint domain', async ({ page }) => {
   await page.goto('./#/labs');
-  await expect(page.locator('.lab-catalog .card')).toHaveCount(71);
+  await expect(page.locator('.lab-catalog .card')).toHaveCount(77);
   await expect(page.locator('.domain-head').first()).toContainText('1.0');
 });
 
@@ -166,4 +166,33 @@ test('the traffic generator shows congestion in a QoS lab', async ({ page }) => 
   await page.getByRole('button', { name: 'Check my work' }).click();
   await expect(objective(page, 'Calls are clear while the backup runs')).toHaveClass(/fail/);
   await expect(objective(page, 'Calls are clear while the backup runs').locator('.detail')).toContainText('not good enough for voice');
+});
+
+test('password recovery from ROMMON, then a break after a reload', async ({ page }) => {
+  await page.goto('./#/labs/password-recovery');
+  await openDevice(page, 'R1');
+  await expect(terminal(page)).toContainText('rommon 1 >');
+  await typeLines(page, 'confreg 0x2142', 'reset');
+  await expect(terminal(page)).toContainText('initial configuration dialog?');
+  await typeLines(page, 'no', '', 'enable', 'copy startup-config running-config', '', 'configure terminal', 'enable secret Rec0vered!', 'interface g0/0', 'no shutdown', 'exit', 'config-register 0x2102', 'end', 'copy running-config startup-config', '');
+  await expect(objective(page, 'The enable secret is Rec0vered!')).toHaveClass(/pass/);
+  await expect(objective(page, 'The next boot reads NVRAM again (0x2102)')).toHaveClass(/pass/);
+  await expect(objective(page, 'The recovered configuration is saved')).toHaveClass(/pass/);
+  // Reload, then Send Break during the boot: back to ROMMON.
+  await typeLines(page, 'reload', '');
+  await expect(terminal(page)).toContainText('Press RETURN to get started!');
+  await page.getByRole('button', { name: 'Send Break' }).click();
+  await expect(terminal(page)).toContainText('monitor: command "boot" aborted due to user interrupt');
+  await page.screenshot({ path: 'test-results/rommon.png' });
+});
+
+test('a scheduled reload fires as the clock runs', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('./#/labs/reload-safety-net');
+  await openDevice(page, 'R1');
+  await typeLines(page, 'enable', 'class', 'reload in 1', '', 'show reload');
+  await expect(terminal(page)).toContainText('Reload scheduled');
+  await page.clock.runFor(61_000);
+  await expect(terminal(page)).toContainText('%SYS-5-RELOAD');
+  await expect(terminal(page)).toContainText('Press RETURN to get started!');
 });

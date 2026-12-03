@@ -364,4 +364,14 @@ export const infrastructureQuestions: ExamQuestion[] = [
     wrong: ['Spine switches connect to each other in a full mesh', 'Leaf switches connect to each other for redundancy', 'Servers connect to spines for the lowest latency'],
     explain: 'Any server is the same number of hops from any other, which suits heavy east-west traffic between virtual machines.',
   },
+  {
+    id: 'tcp-windowing',
+    domain: '1.0',
+    objective: '1.6',
+    prompt: 'A TCP sender loses a segment on a congested link. How does it react?',
+    correct: ['It treats the loss as congestion, halves its congestion window and then grows it again slowly'],
+    wrong: ['It keeps sending at the same rate and retransmits the segment later', 'It closes the connection and opens a new one', 'It switches to UDP'],
+    explain: 'TCP congestion control is additive increase, multiplicative decrease: one more segment per round trip while all is well, half the window on a loss. UDP has no such mechanism, which is why UDP traffic can crowd TCP out of a congested link.',
+    labs: ['qos-tcp-vs-udp'],
+  },
 ];

@@ -120,7 +120,7 @@ describe('copy to and from file servers', () => {
     s.execute('copy sftp: flash:');
     for (const answer of ['192.168.1.100', 'admin', 'sw1.cfg', 'backup.cfg']) s.execute(answer);
     expect(s.execute('S3cret!')).toMatch(/^Accessing sftp:\/\/admin@192\.168\.1\.100\/sw1\.cfg\.\.\./);
-    expect(s.execute('dir flash:')).toMatch(/c2960-lanbasek9-mz\.150-2\.SE4\.bin\n\s+2\s+-rw-\s+\d+\s+<no date>\s+backup\.cfg/);
+    expect(s.execute('dir flash:')).toMatch(/c2960-lanbasek9-mz\.150-2\.SE4\.bin\n\s+2\s+-rw-\s+\d+\s+<no date>\s+vlan\.dat\n\s+3\s+-rw-\s+\d+\s+<no date>\s+backup\.cfg/);
     expect(s.execute('more flash:backup.cfg')).toContain('hostname SW1');
   });
 
@@ -155,10 +155,15 @@ describe('copy to and from file servers', () => {
     expect(run('delete flash:c2900-universalk9-mz.SPA.157-3.M3.bin')).toBe('%Error deleting flash:c2900-universalk9-mz.SPA.157-3.M3.bin (Permission denied)');
     expect(run('delete flash:r1-confg')).toBe('');
     expect(run('delete flash:r1-confg')).toBe('%Error deleting flash:r1-confg (No such file or directory)');
-    expect(run('erase startup-config')).toContain('Erase of nvram: complete');
+    expect(run('erase startup-config')).toBe('');
+    expect(run('')).toContain('Erase of nvram: complete');
     run('write memory');
     expect(t.r1.startupConfig).toBeDefined();
     run('write erase');
+    expect(run('n')).toBe('');
+    expect(t.r1.startupConfig).toBeDefined();
+    run('write erase');
+    run('y');
     expect(t.r1.startupConfig).toBeUndefined();
   });
 });

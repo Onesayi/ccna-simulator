@@ -1,6 +1,6 @@
 import { isValidIp } from '../core/addressing';
 import { showCdp, showCdpNeighbors, showLldp, showLldpNeighbors } from '../services/discovery';
-import type { Transport } from '../services/management';
+import { decodeType7, fromMd5Crypt, type Transport } from '../services/management';
 import { parseClockSet } from '../services/ntp';
 import { EXEC, INVALID, abbrev, iface, int, ip, requireIos, requireIp, type Command, type Session } from './common';
 import { beginLogin, parseSsh } from './remote';
@@ -25,9 +25,12 @@ function now(s: Session): number {
 }
 
 /** `enable secret 0 cisco` and `enable secret cisco` mean the same. */
+/** A password as typed, or as a saved configuration holds it: `0 <clear>`, `7 <type 7>` or `5 <md5 hash>`. */
 function password(rest: string): string {
   const w = rest.trim().split(/\s+/);
   if (w.length === 2 && w[0] === '0') return w[1]!;
+  if (w.length === 2 && w[0] === '7' && /^\d{2}[0-9A-F]+$/i.test(w[1]!)) return decodeType7(w[1]!);
+  if (w.length === 2 && w[0] === '5' && w[1]!.startsWith('$1$')) return fromMd5Crypt(w[1]!);
   if (w.length !== 1 || !w[0]) throw new Error(INVALID);
   return w[0];
 }
@@ -161,6 +164,16 @@ export const MANAGEMENT_COMMANDS: Command[] = [
   } },
   { syntax: 'login local', modes: ['config-line'], help: 'Ask for a username and password from the local user database', run: (s) => void (line(s).login = 'local') },
   { syntax: 'no login', modes: ['config-line'], help: 'No login at all (anyone gets in)', run: (s) => void (line(s).login = 'none') },
+  {
+    syntax: 'access-class <acl> in',
+    modes: ['config-line'],
+    help: 'Filter incoming VTY connections with an IP access list',
+    run: (s, [acl]) => {
+      if (s.device.kind !== 'router' || line(s) !== requireIos(s).mgmt.vty) throw new Error(INVALID);
+      line(s).accessClass = acl!;
+    },
+  },
+  { syntax: 'no access-class <acl> in', modes: ['config-line'], help: 'Remove the VTY access class', run: (s) => void (line(s).accessClass = undefined) },
   { syntax: 'transport input <list...>', modes: ['config-line'], help: 'ssh | telnet | all | none', choices: ['ssh', 'telnet', 'all', 'none'], run: (s, [list]) => void (line(s).transport = transports(list!)) },
   { syntax: 'exec-timeout <minutes>', modes: ['config-line'], help: 'Log idle sessions out', run: (s, [m]) => void (line(s).execTimeout = [int(m, 0, 35791), 0]) },
   { syntax: 'exec-timeout <minutes> <seconds>', modes: ['config-line'], help: 'Log idle sessions out', run: (s, [m, sec]) => void (line(s).execTimeout = [int(m, 0, 35791), int(sec, 0, 2147483)]) },

@@ -117,6 +117,11 @@ interface NetworkState {
   shellFor: (device: Device) => Shell;
   /** Call after running a command: the engine may have changed. Pass `false` for cosmetic changes. */
   touch: (config?: boolean) => void;
+  /** Bumped by the console's Send Break button; the open terminal sends the break. */
+  breaks: number;
+  sendBreak: () => void;
+  /** Moves the simulated clock on: scheduled reloads, errdisable recovery and other timers fire. */
+  tick: (ms: number) => void;
   /** Swaps in another network, such as a lab's. */
   load: (topology: Topology, positions: Map<string, XY>) => void;
   addDevice: (kind: PaletteKind, at?: XY) => void;
@@ -144,6 +149,11 @@ export const useNetwork = create<NetworkState>((set, get) => ({
     return shell;
   },
   touch: (config = true) => set((s) => ({ version: s.version + 1, configVersion: s.configVersion + (config ? 1 : 0) })),
+  breaks: 0,
+  sendBreak: () => set((s) => ({ breaks: s.breaks + 1 })),
+  tick: (ms) => {
+    if (get().topology.advance(ms)) get().touch();
+  },
   load: (topology, positions) =>
     set((s) => ({
       topology,

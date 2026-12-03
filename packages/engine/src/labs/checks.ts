@@ -13,7 +13,7 @@ import { LightweightAp } from '../devices/ap';
 import { WirelessController, wlanSecurity } from '../devices/wlc';
 import { formatMethods } from '../services/aaa';
 import { dscpName } from '../services/dscp';
-import { runTraffic, voiceQualityGood } from '../services/traffic';
+import { formatRate, runTraffic, voiceQualityGood } from '../services/traffic';
 import type { Check } from './types';
 
 export interface CheckResult {
@@ -101,6 +101,7 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
     case 'vlan': {
       const sw = switchOf(device(check.device));
       const name = sw.vlans.get(check.id);
+      if (check.absent) return name === undefined ? ok : fail(`VLAN ${check.id} still exists on ${sw.hostname}`);
       if (name === undefined) return fail(`VLAN ${check.id} does not exist on ${sw.hostname}`);
       return check.name === undefined || name === check.name ? ok : fail(`VLAN ${check.id} is named ${name}`);
     }
@@ -803,9 +804,39 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
     }
     case 'startupConfig': {
       const d = iosOf(device(check.device));
+      if (check.absent) return d.startupConfig === undefined ? ok : fail(`${d.hostname} still has a startup-config`);
       if (d.startupConfig === undefined) return fail(`${d.hostname} has no saved configuration (startup-config is not present)`);
       if (check.contains && !d.startupConfig.includes(check.contains)) return fail(`The saved configuration on ${d.hostname} does not contain "${check.contains}": save again`);
       return ok;
+    }
+    case 'reloaded': {
+      const d = iosOf(device(check.device));
+      if (d.bootCount === 0) return fail(`${d.hostname} has not been reloaded`);
+      if (d.inRommon) return fail(`${d.hostname} is stopped in ROMMON`);
+      if (check.withConfig && d.bootedBlank) return fail(`${d.hostname} last booted without its startup-config`);
+      return ok;
+    }
+    case 'reloadScheduled': {
+      const d = iosOf(device(check.device));
+      if (check.scheduled) return d.scheduledReload ? ok : fail(`No reload is scheduled on ${d.hostname}`);
+      return d.scheduledReload ? fail(`${d.hostname} still has a reload scheduled`) : ok;
+    }
+    case 'configRegister': {
+      const d = iosOf(device(check.device));
+      const want = IosDevice.register(check.value);
+      return d.nextConfigRegister === check.value ? ok : fail(`${d.hostname} will boot with configuration register ${IosDevice.register(d.nextConfigRegister)}, not ${want}`);
+    }
+    case 'enableSecretIs': {
+      const d = iosOf(device(check.device));
+      if (d.mgmt.enableSecret === undefined) return fail(`${d.hostname} has no enable secret`);
+      return d.mgmt.enableSecret === check.password ? ok : fail(`The enable secret on ${d.hostname} is not the new one`);
+    }
+    case 'tcpSync': {
+      const host = device(check.from);
+      const sync = runTraffic(host.network!, { record: false, seconds: check.seconds ?? 30 }).tcpSync;
+      if (!sync || !sync.events) return fail('No TCP flows backed off: is the link congested?');
+      const pct = Math.round((sync.synchronized / sync.events) * 100);
+      return pct <= check.maxPct ? ok : fail(`All ${sync.flows} TCP flows backed off together in ${pct}% of the back-offs`);
     }
     case 'servicePolicy': {
       const r = routerOf(device(check.device));
@@ -828,6 +859,8 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       if (check.bandwidth && !c.bandwidth) return fail(`Class ${check.class} has no bandwidth guarantee`);
       if (check.police && !c.police) return fail(`Class ${check.class} has no policer`);
       if (check.shape && !c.shape) return fail(`Class ${check.class} is not shaped`);
+      if (check.wred && !c.randomDetect) return fail(`Class ${check.class} uses tail drop, not WRED (random-detect)`);
+      if (check.wred && c.randomDetect!.dscpBased !== (check.wred === 'dscp')) return fail(`Class ${check.class} runs WRED by ${c.randomDetect!.dscpBased ? 'DSCP' : 'IP precedence'}`);
       if (check.child && c.child !== check.child) return fail(c.child ? `Class ${check.class} uses child policy ${c.child}` : `Class ${check.class} has no child policy (service-policy ${check.child})`);
       return ok;
     }
@@ -839,6 +872,7 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       const summary = `${result.lossPct.toFixed(1)}% loss, ${Math.round(result.delayMs)} ms delay, ${Math.round(result.jitterMs)} ms jitter`;
       if (check.maxLossPct !== undefined && result.lossPct > check.maxLossPct) return fail(`Flow ${check.flow}: ${summary}`);
       if (check.voice && !voiceQualityGood(result)) return fail(`Flow ${check.flow} is not good enough for voice: ${summary}`);
+      if (check.minDeliveredKbps !== undefined && result.deliveredBps < check.minDeliveredKbps * 1000) return fail(`Flow ${check.flow} gets only ${formatRate(result.deliveredBps)} through`);
       return ok;
     }
     case 'qosTrust': {

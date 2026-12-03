@@ -68,6 +68,8 @@ export interface Session {
   readonly remote: boolean;
   /** Set by `exit` in a remote session: the connection closes. */
   closed: boolean;
+  /** Set by `reload` once confirmed: the session restarts the device after the command finishes. */
+  reloadRequested?: string;
   /** Opens a session on another device, for telnet and SSH. */
   spawn(device: IosDevice, privilege: number): Shell;
   /** Ends a console EXEC session: back to user EXEC, or to the login prompt when the console has one. */

@@ -8,7 +8,7 @@ import { NetconfServer, NETCONF_PORT } from '../services/netconf';
 import { NtpClock } from '../services/ntp';
 import { SnmpAgent } from '../services/snmp';
 import { buildMib } from '../services/snmp-mib';
-import type { Interface } from './device';
+import { rebuildInPlace, type Interface } from './device';
 import { IpDevice, LIMITED_BROADCAST } from './ip-device';
 
 /** `ip http server`, `ip http secure-server` and `restconf`. */
@@ -21,6 +21,29 @@ export interface HttpConfig {
 }
 
 let trapRequestId = 7000;
+
+/** Load the startup-config (0x2102); 0x2142 sets bit 6 and boots ignoring it, for password recovery. */
+export const DEFAULT_CONFIG_REGISTER = 0x2102;
+export const IGNORE_STARTUP_BIT = 0x40;
+
+export interface ScheduledReload {
+  /** Virtual time the reload is due. */
+  at: number;
+  by: string;
+  reason?: string;
+}
+
+/** What the console shows when a break stops the boot. */
+export const ROMMON_BANNER = [
+  'System Bootstrap, Version 15.0(1r)M15, RELEASE SOFTWARE (fc1)',
+  'Technical Support: http://www.cisco.com/techsupport',
+  'Copyright (c) 2011 by cisco Systems, Inc.',
+  '',
+  'monitor: command "boot" aborted due to user interrupt',
+].join('\n');
+
+/** Runs configuration text line by line from global configuration mode; returns error lines. Set by the CLI module. */
+export type ConfigApplier = (device: IosDevice, text: string) => string[];
 
 /** How an IOS name lookup went, for the "Translating..." line and the error that follows. */
 export interface IosResolution {
@@ -72,6 +95,32 @@ export abstract class IosDevice extends IpDevice {
   private readonly vlanWarnings = new Set<string>();
   /** Line protocol of each interface at the last round, for linkUp and linkDown traps. */
   private readonly lastOper = new Map<Interface, boolean>();
+  /** The configuration register this boot used: 0x2102 loads startup-config, 0x2142 ignores it. */
+  configRegister = DEFAULT_CONFIG_REGISTER;
+  /** The value `config-register` (or ROMMON `confreg`) set for the next boot. */
+  nextConfigRegister = DEFAULT_CONFIG_REGISTER;
+  /** `boot system flash:<file>`: images to try, in order, before the first one in flash. */
+  bootSystem: string[] = [];
+  /** How many times the device has reloaded since it was built (0 = never). Sessions compare it to notice a reload. */
+  bootCount = 0;
+  /** Virtual time of the last boot, for the uptime in `show version`. */
+  bootedAt = 0;
+  /** Why the device last restarted, as `show version` reports it. */
+  lastReloadReason = 'power-on';
+  /** `reload in` / `reload at`: when the device will restart, who asked, and why. */
+  /** What the console printed as a scheduled reload went off, shown before the boot. */
+  shutdownNotice?: string;
+  scheduledReload?: ScheduledReload;
+  /** True while the device sits in ROMMON after a break during boot (routers only). */
+  inRommon = false;
+  /** Boot messages since the last reload, for the console to print. */
+  bootText = '';
+  /** The image the device booted. */
+  bootImage?: string;
+  /** A configuration command ran since the last save or boot, so `reload` offers to save. */
+  configDirty = false;
+  /** The startup-config was skipped at the last boot (empty NVRAM, or register 0x2142). */
+  bootedBlank = false;
 
   constructor(hostname: string) {
     super(hostname);
@@ -361,5 +410,135 @@ export abstract class IosDevice extends IpDevice {
     this.discovery.settle();
     this.checkLinkTraps();
     return this.ntp.settle();
+  }
+
+  // ---------------------------------------------------------------- reload and boot
+
+  /** Set by the CLI module: replays configuration text through the real command parser. */
+  static applyConfig?: ConfigApplier;
+  /** The hostname a factory-fresh device boots with ("Router", "Switch"). */
+  abstract readonly defaultHostname: string;
+
+  /** State that lives outside the startup-config and so survives a reload (a switch's vlan.dat). Returns a restore function. */
+  protected preserveAcrossReload(): () => void {
+    return () => {};
+  }
+
+  /** A due `reload in` or `reload at` fires once the virtual clock reaches it. */
+  override runTimers(): boolean {
+    const due = this.scheduledReload;
+    if (!due || this.now < due.at) return false;
+    const reason = due.reason ?? 'Reload Command';
+    this.reload(reason);
+    this.shutdownNotice = `\n\n***\n*** --- SHUTDOWN NOW ---\n***\n\n%SYS-5-RELOAD: Reload requested by ${due.by}. Reload Reason: ${reason}.`;
+    return true;
+  }
+
+  /**
+   * Restarts the device: running state goes back to factory defaults, as if power-cycled, and the
+   * startup-config is replayed through the CLI unless the configuration register says to ignore it.
+   * NVRAM (startup-config, the register), flash, RSA keys, the hardware calendar and the cables survive.
+   * With `rommon`, a break interrupted the boot: the device stops in ROMMON with every port down.
+   */
+  reload(reason = 'Reload Command', { rommon = false } = {}): void {
+    const oldName = this.hostname;
+    this.network?.scheduler.cancelWhere((e) => e.label.startsWith(`${oldName}: `));
+    const startup = this.startupConfig;
+    const flash = [...this.flash];
+    const register = this.nextConfigRegister;
+    const rsa = this.mgmt.rsaModulus;
+    const clock = { offset: this.ntp.offset, userSet: this.ntp.userSet };
+    const bootCount = this.bootCount;
+    const ports = new Map(this.interfaces.filter((i) => i.kind === 'physical').map((i) => [i.name, i]));
+    const restore = this.preserveAcrossReload();
+    this.interfaces.length = 0;
+    // The constructor wraps log.push again; drop the old wrapper so messages are stamped once.
+    delete (this.log as { push?: unknown }).push;
+    this.log.length = 0;
+    const Ctor = this.constructor as new (hostname: string, ports: number) => IosDevice;
+    const name = this.defaultHostname;
+    rebuildInPlace(this, () => new Ctor(name, ports.size));
+    this.hostname = name;
+    for (const i of this.interfaces) {
+      const old = ports.get(i.name);
+      if (!old) continue;
+      i.mac = old.mac;
+      const link = old.link;
+      if (!link) continue;
+      if (link.a === old) link.a = i;
+      else link.b = i;
+      i.link = link;
+      old.link = undefined;
+    }
+    for (const [file, data] of flash) this.flash.set(file, data);
+    this.startupConfig = startup;
+    this.configRegister = this.nextConfigRegister = register;
+    this.mgmt.rsaModulus = rsa;
+    this.ntp.offset = clock.offset;
+    this.ntp.userSet = clock.userSet;
+    this.bootCount = bootCount + 1;
+    this.bootedAt = this.now;
+    this.lastReloadReason = reason;
+    restore();
+    if (rommon) {
+      // ROMMON has no hostname; keep the old one so the device is still recognisable on the canvas.
+      this.hostname = oldName;
+      this.inRommon = true;
+      for (const i of this.interfaces) i.adminUp = false;
+      this.bootText = ROMMON_BANNER;
+      return;
+    }
+    const lines: string[] = [];
+    this.bootImage = this.chooseImage(startup, lines);
+    const skip = (this.configRegister & IGNORE_STARTUP_BIT) !== 0;
+    this.bootedBlank = skip || startup === undefined;
+    const errors = !this.bootedBlank && startup !== undefined ? (IosDevice.applyConfig?.(this, startup) ?? []) : [];
+    this.configDirty = false;
+    this.bootText = [...this.bootBanner(lines), ...errors].join('\n');
+    this.log.push('%SYS-5-RESTART: System restarted --', this.software);
+  }
+
+  /** The image to boot: the first `boot system` file (from NVRAM) that exists, else the first image in flash. */
+  private chooseImage(startup: string | undefined, out: string[]): string {
+    const wanted = [...(startup ?? '').matchAll(/^boot system (?:flash:?\s*)?(\S+)\s*$/gm)].map((m) => m[1]!.replace(/^flash:\/?/, ''));
+    const images = [this.imageName, ...[...this.flash.keys()].filter((f) => f.endsWith('.bin'))];
+    for (const file of wanted) {
+      if (images.includes(file)) return file;
+      out.push(`loadprog: error - Invalid image for platform`, `boot: cannot load "flash:${file}"`, '');
+    }
+    return this.imageName;
+  }
+
+  /** The IOS image every device ships with. */
+  get imageName(): string {
+    return this.kind === 'switch' ? 'c2960-lanbasek9-mz.150-2.SE4.bin' : 'c2900-universalk9-mz.SPA.157-3.M3.bin';
+  }
+
+  private bootBanner(loadErrors: string[]): string[] {
+    const ports = this.interfaces.filter((i) => i.kind === 'physical').length;
+    return [
+      'System Bootstrap, Version 15.0(1r)M15, RELEASE SOFTWARE (fc1)',
+      'Technical Support: http://www.cisco.com/techsupport',
+      'Copyright (c) 2011 by cisco Systems, Inc.',
+      '',
+      ...loadErrors,
+      `Readonly ROMMON initialized`,
+      `program load complete, entry point: 0x80803000, size: 0x1b340`,
+      `Loading flash:${this.bootImage}...`,
+      '',
+      this.software,
+      'Copyright (c) 1986-2016 by Cisco Systems, Inc.',
+      '',
+      `${this.platform} processor with 491520K/32768K bytes of memory.`,
+      `${ports} Gigabit Ethernet interfaces`,
+      '255K bytes of non-volatile configuration memory.',
+      '',
+      ...(this.bootedBlank && (this.configRegister & IGNORE_STARTUP_BIT) === 0 ? ['', 'Configuration register is not set to ignore NVRAM, but NVRAM is empty.'] : []),
+    ];
+  }
+
+  /** The configuration register as IOS prints it: 0x2102. */
+  static register(value: number): string {
+    return `0x${value.toString(16).toUpperCase().padStart(4, '0')}`;
   }
 }

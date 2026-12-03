@@ -19,6 +19,7 @@ import { wirelessLabs } from './wireless';
 import { managementLabs } from './management';
 import { netconfLabs } from './netconf';
 import { dnsLabs } from './dns';
+import { reloadLabs } from './reload';
 
 /** Suggested study order: fundamentals, switching, routing, services, then the mixed troubleshooting and capstone labs. */
 const ORDER = [
@@ -71,14 +72,20 @@ const ORDER = [
   'qos-congestion',
   'qos-shaping',
   'qos-congestion-troubleshoot',
+  'qos-tcp-vs-udp',
+  'qos-wred',
   'wlan-wpa2-psk',
   'ap-join-option43',
   'wireless-channels',
   'wlan-enterprise-guest',
   'wireless-troubleshoot',
   'ssh-remote-access',
+  'reload-startup-config',
   'config-backup',
   'ftp-restore',
+  'factory-reset-switch',
+  'password-recovery',
+  'reload-safety-net',
   'aaa-tacacs',
   'aaa-radius-troubleshoot',
   'syslog-read',
@@ -95,7 +102,7 @@ const ORDER = [
   'capstone-branch-internet',
 ];
 
-const ALL = [...infrastructureLabs, ...ipv6Labs, ...switchingLabs, ...stpLabs, ...discoveryLabs, ...routingLabs, ...ospfLabs, ...fhrpLabs, ...serviceLabs, ...securityLabs, ...arpSecurityLabs, ...operationsLabs, ...wirelessLabs, ...managementLabs, ...netconfLabs, ...dnsLabs, ...l2ProtectionLabs, ...qosLabs, ...qosCongestionLabs, ...fileLabs];
+const ALL = [...infrastructureLabs, ...ipv6Labs, ...switchingLabs, ...stpLabs, ...discoveryLabs, ...routingLabs, ...ospfLabs, ...fhrpLabs, ...serviceLabs, ...securityLabs, ...arpSecurityLabs, ...operationsLabs, ...wirelessLabs, ...managementLabs, ...netconfLabs, ...dnsLabs, ...l2ProtectionLabs, ...qosLabs, ...qosCongestionLabs, ...fileLabs, ...reloadLabs];
 
 export const LABS: LabDefinition[] = [
   ...ORDER.map((id) => ALL.find((l) => l.id === id)).filter((l): l is LabDefinition => l !== undefined),

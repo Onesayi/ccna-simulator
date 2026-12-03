@@ -24,6 +24,9 @@ export interface TraceEntry {
   frame: Frame;
 }
 
+/** While the clock runs on its own, the network re-converges this often (in virtual ms). */
+export const CONVERGE_EVERY_MS = 30_000;
+
 /** The trace keeps this many recent frames; older ones are dropped in chunks. */
 export const TRACE_LIMIT = 20_000;
 
@@ -107,6 +110,21 @@ export class Topology {
       // Radio receivers learn who sent the frame; a cable already says that.
       to.device.receive(to, frame, link.startsWith('air') ? from : undefined);
     });
+  }
+
+  /**
+   * Lets `ms` of virtual time pass, as the web app does once a second of real time. Devices run
+   * their timers (a scheduled reload, errdisable recovery), and every 30 seconds the control plane
+   * re-converges so neighbor holdtimes stay fresh. Returns true when the network may have changed.
+   */
+  advance(ms: number): boolean {
+    const before = this.scheduler.now;
+    this.scheduler.advanceTo(before + ms);
+    let fired = false;
+    for (const d of [...this.devices.values()]) fired = d.runTimers() || fired;
+    const periodic = Math.floor(this.scheduler.now / CONVERGE_EVERY_MS) !== Math.floor(before / CONVERGE_EVERY_MS);
+    if (fired || periodic) this.converge();
+    return fired || periodic;
   }
 
   run(): number {
