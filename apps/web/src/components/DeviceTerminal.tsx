@@ -4,9 +4,15 @@ import { FitAddon } from '@xterm/addon-fit';
 import type { Device } from '@ccna-sim/engine';
 import { useNetwork } from '../state/network';
 
-/** A name lookup that found nothing: the "Translating..." line, then the error once the lookup gives up. */
-const FAILED_LOOKUP = /^(Translating "[^"\n]*"\.\.\.domain server \([^\n]*\))\n(% (?:Unknown command|Unrecognized host)[\s\S]*)$/;
-const LOOKUP_PAUSE_MS = 1500;
+/**
+ * Output that stands for a wait: a name lookup that found nothing ("Translating...", then the error),
+ * or a TCP connection whose SYNs went unanswered ("Trying...", then the timeout). The terminal prints
+ * the first part, pauses, then prints the rest, so the wait is felt without lasting the real 30 seconds.
+ */
+const SLOW_OUTPUTS: { pattern: RegExp; pauseMs: number }[] = [
+  { pattern: /^(Translating "[^"\n]*"\.\.\.domain server \([^\n]*\))\n(% (?:Unknown command|Unrecognized host)[\s\S]*)$/, pauseMs: 1500 },
+  { pattern: /^([\s\S]*Trying [^\n]*\.\.\. ?)\n(% Connection timed out[\s\S]*)$/, pauseMs: 3000 },
+];
 
 /** An xterm.js console bound to one device: the IOS CLI for routers and switches, a command prompt for PCs. */
 export function DeviceTerminal({ device }: { device: Device }) {
@@ -76,15 +82,16 @@ export function DeviceTerminal({ device }: { device: Device }) {
         touch();
         executing = false;
         line = '';
-        const lookup = FAILED_LOOKUP.exec(out);
-        if (lookup) {
+        const slow = SLOW_OUTPUTS.map((s) => ({ m: s.pattern.exec(out), pauseMs: s.pauseMs })).find((s) => s.m);
+        if (slow?.m) {
+          const [, first, rest] = slow.m;
           busy = true;
-          term.writeln(lookup[1]!);
+          term.writeln(first!);
           window.setTimeout(() => {
             busy = false;
-            term.writeln(lookup[2]!);
+            term.writeln(rest!);
             prompt();
-          }, LOOKUP_PAUSE_MS);
+          }, slow.pauseMs);
           return;
         }
         if (out) term.writeln(out);

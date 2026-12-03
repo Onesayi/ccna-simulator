@@ -193,6 +193,9 @@ export function runningConfig(d: Device & IpDevice): string {
     if (tz.length) out.push(...tz, '!');
     const discovery = [...(ios.discovery.cdpEnabled ? [] : ['no cdp run']), ...(ios.discovery.lldpEnabled ? ['lldp run'] : [])];
     if (discovery.length) out.push(...discovery, '!');
+    if (ios.synWaitSeconds !== 30) out.push(`ip tcp synwait-time ${ios.synWaitSeconds}`, '!');
+    const archive = ios.archive.config();
+    if (archive.length) out.push(...archive, '!');
     const ftp = [...(ios.ftpLogin.username ? [`ip ftp username ${ios.ftpLogin.username}`] : []), ...(ios.ftpLogin.password ? [`ip ftp password ${ios.ftpLogin.password}`] : [])];
     if (ftp.length) out.push(...ftp, '!');
   }
@@ -304,6 +307,7 @@ export function runningConfig(d: Device & IpDevice): string {
     if (o?.helloInterval) out.push(` ip ospf hello-interval ${o.helloInterval}`);
     if (o?.deadInterval) out.push(` ip ospf dead-interval ${o.deadInterval}`);
     if (i.dhcpRelayTrusted) out.push(' ip dhcp relay information trusted');
+    if (i.unreachables === false) out.push(' no ip unreachables');
     if (i.hsrp) {
       if (i.hsrp.version === 2) out.push(' standby version 2');
       for (const g of i.hsrp.groups) {
@@ -443,7 +447,7 @@ export function showIpInterface(i: Interface): string {
   else lines.push('  Helper address is not set');
   lines.push(`  Outgoing Common access list is not set`, `  Outgoing access list is ${i.accessGroup?.out ?? 'not set'}`);
   lines.push(`  Inbound Common access list is not set`, `  Inbound  access list is ${i.accessGroup?.in ?? 'not set'}`);
-  lines.push(`  Proxy ARP is enabled`);
+  lines.push(`  Proxy ARP is enabled`, `  ICMP unreachables are ${i.unreachables === false ? 'never' : 'always'} sent`);
   lines.push(`  IP NAT ${i.nat ? `${i.nat === 'inside' ? 'Inside' : 'Outside'} interface` : 'disabled'}`);
   return lines.join('\n');
 }

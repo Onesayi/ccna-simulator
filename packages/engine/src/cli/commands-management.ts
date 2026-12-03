@@ -220,7 +220,7 @@ export const MANAGEMENT_COMMANDS: Command[] = [
     const d = requireIp(s);
     const r = d.connect(host, 22);
     d.network?.run();
-    if (r.status === 'open') return resolved.banner + beginLogin(s.io, d, host, 'ssh', user, (dev, prio) => s.spawn(dev, prio));
+    if (r.status === 'open') return resolved.banner + beginLogin(s.io, d, host, 'ssh', user, (dev, prio, u) => s.spawn(dev, prio, u), r);
     if (r.status === 'refused') return '% Connection refused by remote host';
     if (r.status === 'timeout') return '% Connection timed out; remote host not responding';
     return '% Destination unreachable; gateway or host down';

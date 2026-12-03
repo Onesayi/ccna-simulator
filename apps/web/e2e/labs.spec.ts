@@ -6,7 +6,7 @@ const objective = (page: import('@playwright/test').Page, text: string) =>
 
 test('the catalog lists every lab by blueprint domain', async ({ page }) => {
   await page.goto('./#/labs');
-  await expect(page.locator('.lab-catalog .card')).toHaveCount(77);
+  await expect(page.locator('.lab-catalog .card')).toHaveCount(83);
   await expect(page.locator('.domain-head').first()).toContainText('1.0');
 });
 
@@ -195,4 +195,23 @@ test('a scheduled reload fires as the clock runs', async ({ page }) => {
   await page.clock.runFor(61_000);
   await expect(terminal(page)).toContainText('%SYS-5-RELOAD');
   await expect(terminal(page)).toContainText('Press RETURN to get started!');
+});
+
+test('configure replace rolls back a bad change, and a TCP timeout takes its time', async ({ page }) => {
+  await page.goto('./#/labs/config-replace-rollback');
+  await openDevice(page, 'EDGE');
+  await typeLines(page, 'enable', 'class', 'show archive config differences flash:known-good.cfg system:running-config');
+  await expect(terminal(page)).toContainText('+hostname EDGE');
+  await typeLines(page, 'configure replace flash:known-good.cfg', 'y');
+  await expect(terminal(page)).toContainText('Rollback Done');
+  await expect(objective(page, 'The hostname is back to R1')).toHaveClass(/pass/);
+  await expect(objective(page, 'The wrong static route is gone')).toHaveClass(/pass/);
+
+  await page.goto('./#/labs/tcp-timeout-troubleshoot');
+  await openDevice(page, 'PC1');
+  // No route back from R2: the SYN-ACK never returns, and the PC gives up after its SYN retries.
+  await typeLines(page, 'telnet 10.2.2.100 80');
+  await expect(terminal(page)).toContainText('Trying 10.2.2.100 ...');
+  await expect(terminal(page)).not.toContainText('% Connection timed out');
+  await expect(terminal(page)).toContainText('% Connection timed out; remote host not responding', { timeout: 6_000 });
 });

@@ -100,7 +100,7 @@ export type Check =
   /** An ACL applied to an interface in a direction (any ACL unless `acl` is given). */
   | { type: 'accessGroup'; device: string; interface: string; direction: 'in' | 'out'; acl?: string }
   /** A TCP connection to `port`: `open` when it connects, `blocked` when it does not. */
-  | { type: 'connect'; from: string; to: string; port: number; expect: 'open' | 'blocked' }
+  | { type: 'connect'; from: string; to: string; port: number; expect: 'open' | 'blocked'; how?: 'refused' | 'unreachable' | 'timeout' }
   /** A global IPv6 address: exact, or any address inside `network`; optionally built with EUI-64 or learned by SLAAC. */
   | { type: 'ipv6Address'; device: string; interface: string; prefix: number; address?: string; network?: string; eui64?: boolean; slaac?: boolean }
   | { type: 'ipv6LinkLocal'; device: string; interface: string; address: string }
@@ -243,6 +243,12 @@ export type Check =
   | { type: 'dnsRecord'; device: string; name: string; rtype: DnsType; value?: string }
   /** `from` looks the name up with its own DNS settings and gets this address (or `fail`). */
   | { type: 'dnsResolve'; from: string; name: string; expect: string }
+  /** The running configuration contains `contains` and/or lacks `lacks`. */
+  | { type: 'runningConfig'; device: string; contains?: string; lacks?: string }
+  /** The configuration archive: a path containing this text, write-memory, a time period, at least `minFiles` archives, the change logger. */
+  | { type: 'archive'; device: string; path?: string; writeMemory?: boolean; timePeriod?: number; minFiles?: number; logging?: boolean }
+  /** A `configure terminal revert timer` rollback is pending, or not. */
+  | { type: 'revertPending'; device: string; pending: boolean }
   /** A multiple-choice question; `answer` is the index of the right option. */
   | { type: 'quiz'; question: string; options: string[]; answer: number; explain?: string };
 

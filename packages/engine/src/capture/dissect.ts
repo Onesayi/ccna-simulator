@@ -1,5 +1,6 @@
 import { BROADCAST_MAC } from '../core/addressing';
-import type { DnsMessage, DnsRecord, Frame, IpPacket, Packet, TcpPacket, UdpPacket } from '../core/frames';
+import type { DnsMessage, DnsRecord, Frame, IpPacket, Packet, TcpData, TcpFlags, TcpPacket, UdpPacket } from '../core/frames';
+import { payloadLength } from '../core/tcp';
 import { dscpName } from '../services/dscp';
 
 /** One row of the capture list, Wireshark style. */
@@ -24,6 +25,7 @@ export function protocolOf(p: Packet): string {
     case 'icmp':
       return 'ICMP';
     case 'tcp':
+      if (p.data) return APP_PROTOCOL[p.data.app];
       return p.tacacs ? 'TACACS+' : p.transfer ? (p.transfer.protocol === 'ftp' ? 'FTP' : 'SSHv2') : 'TCP';
     case 'udp':
       return p.dns ? 'DNS' : p.dhcp ? 'DHCP' : p.hsrp ? 'HSRP' : p.glbp ? 'GLBP' : p.tftp ? 'TFTP' : p.ntp ? 'NTP' : p.radius ? 'RADIUS' : p.snmp ? 'SNMP' : p.capwap ? (p.capwap.type === 'data' ? 'CAPWAP-Data' : 'CAPWAP') : 'UDP';
@@ -46,6 +48,51 @@ export function protocolOf(p: Packet): string {
     case 'dot11':
       return p.subtype === 'eapol-key' || p.subtype === 'eap' ? 'EAPOL' : '802.11';
   }
+}
+
+const APP_PROTOCOL: Record<TcpData['app'], string> = { telnet: 'TELNET', ssh: 'SSHv2', http: 'HTTP', https: 'TLSv1.2' };
+
+/** Flag names as Wireshark lists them, and the flags byte. */
+const TCP_FLAGS: Record<TcpFlags, [string, number]> = {
+  syn: ['SYN', 0x002],
+  'syn-ack': ['SYN, ACK', 0x012],
+  ack: ['ACK', 0x010],
+  psh: ['PSH, ACK', 0x018],
+  fin: ['FIN, ACK', 0x011],
+  rst: ['RST', 0x004],
+  'rst-ack': ['RST, ACK', 0x014],
+};
+
+/** "49152 → 23 [SYN] Seq=0 Win=64240 Len=0 MSS=1460", as Wireshark's info column. */
+function tcpInfo(p: TcpPacket): string {
+  const parts = [`${p.srcPort} → ${p.dstPort} [${TCP_FLAGS[p.flags][0]}]`];
+  if (p.seq !== undefined) parts.push(`Seq=${p.seq}`);
+  if (p.ack !== undefined) parts.push(`Ack=${p.ack}`);
+  if (p.window !== undefined) parts.push(`Win=${p.window}`);
+  if (p.seq !== undefined) parts.push(`Len=${payloadLength(p)}`);
+  if (p.mss !== undefined) parts.push(`MSS=${p.mss}`);
+  return parts.join(' ');
+}
+
+/** The info column for a segment carrying application data. */
+function appInfo(p: TcpPacket, d: TcpData): string {
+  const toServer = p.dstPort < p.srcPort;
+  switch (d.app) {
+    case 'telnet':
+      return `Telnet Data: ${printable(d.text) || '(Enter)'}`;
+    case 'ssh':
+      return `${toServer ? 'Client' : 'Server'}: Encrypted packet (len=${d.text.length + 36})`;
+    case 'http':
+      return d.text.split('\r\n')[0]!;
+    case 'https':
+      return 'Application Data';
+  }
+}
+
+/** Text as one line: control characters shown the way Wireshark escapes them. */
+function printable(text: string): string {
+  const shown = text.replace(/\r/g, '\\r').replace(/\n/g, '\\n');
+  return shown.length > 60 ? `${shown.slice(0, 57)}...` : shown;
 }
 
 const DOT11_NAMES: Record<string, string> = {
@@ -158,7 +205,8 @@ function info(p: Packet): string {
     case 'tcp':
       if (p.transfer) return transferInfo(p);
       if (p.tacacs) return `TACACS+ ${p.tacacs.type === 'authen' ? 'Authentication' : p.tacacs.type === 'author' ? 'Authorization' : 'Accounting'} ${p.dstPort === 49 ? 'Request' : 'Reply'} (body encrypted)`;
-      return `${p.srcPort} → ${p.dstPort} [${p.flags === 'syn' ? 'SYN' : p.flags === 'syn-ack' ? 'SYN, ACK' : p.flags === 'psh' ? 'PSH, ACK' : 'RST'}]`;
+      if (p.data) return appInfo(p, p.data);
+      return tcpInfo(p);
     case 'udp': {
       if (p.dns) return dnsInfo(p.dns);
       if (p.radius) return `${RADIUS_NAMES[p.radius.code]} id=${p.radius.id}${p.radius.username ? `, User-Name ${p.radius.username}` : ''}`;
@@ -301,7 +349,20 @@ function transport(p: IpPacket): Layer[] {
     case 'icmp':
       return [{ title: 'Internet Control Message Protocol', fields: [['Type', ICMP_NAMES[p.type]!], ['Identifier', String(p.id)], ['Sequence Number', String(p.seq)]] }];
     case 'tcp': {
-      const layers: Layer[] = [{ title: `Transmission Control Protocol, Src Port: ${p.srcPort}, Dst Port: ${p.dstPort}`, fields: [['Source Port', String(p.srcPort)], ['Destination Port', String(p.dstPort)], ['Flags', p.flags.toUpperCase()]] }];
+      const [names, bits] = TCP_FLAGS[p.flags];
+      const fields: [string, string][] = [['Source Port', String(p.srcPort)], ['Destination Port', String(p.dstPort)]];
+      if (p.seq !== undefined) fields.push(['Sequence Number', `${p.seq}    (relative sequence number)`], ['TCP Segment Len', String(payloadLength(p))]);
+      if (p.ack !== undefined) fields.push(['Acknowledgment Number', `${p.ack}    (relative ack number)`]);
+      fields.push(['Flags', `0x${bits.toString(16).padStart(3, '0')} (${names})`]);
+      if (p.window !== undefined) fields.push(['Window', String(p.window)]);
+      if (p.mss !== undefined) fields.push(['Options', `Maximum segment size: ${p.mss} bytes`]);
+      const title = `Transmission Control Protocol, Src Port: ${p.srcPort}, Dst Port: ${p.dstPort}${p.seq !== undefined ? `, Seq: ${p.seq}` : ''}${p.ack !== undefined ? `, Ack: ${p.ack}` : ''}, Len: ${payloadLength(p)}`;
+      const layers: Layer[] = [{ title, fields }];
+      const d = p.data;
+      if (d?.app === 'telnet') layers.push({ title: 'Telnet', fields: d.text.split(/(?<=\n)/).map((line): [string, string] => ['Data', printable(line)]) });
+      else if (d?.app === 'ssh') layers.push({ title: 'SSH Protocol', fields: [['Packet Length', String(d.text.length + 32)], ['Encrypted Packet', '(contents hidden by encryption)']] });
+      else if (d?.app === 'http') layers.push({ title: 'Hypertext Transfer Protocol', fields: d.text.split('\r\n').filter(Boolean).map((line): [string, string] => ['', printable(line)]) });
+      else if (d?.app === 'https') layers.push({ title: 'Transport Layer Security', fields: [['Content Type', 'Application Data (23)'], ['Encrypted Application Data', `(${d.text.length} bytes hidden by encryption)`]] });
       if (p.transfer?.protocol === 'ftp') layers.push({ title: 'File Transfer Protocol (FTP)', fields: [['Request/Response', transferInfo(p)], ...(p.transfer.data !== undefined ? [['Data', `${p.transfer.data.length} bytes (clear text)`] as [string, string]] : [])] });
       else if (p.transfer) layers.push({ title: 'SSH Protocol', fields: [['Protocol', 'SSH-2.0'], ['Encrypted Packet', `(${p.transfer.protocol.toUpperCase()} session hidden by encryption)`]] });
       if (p.tacacs) layers.push({ title: 'TACACS+', fields: [['Packet type', p.tacacs.type === 'authen' ? 'Authentication (1)' : p.tacacs.type === 'author' ? 'Authorization (2)' : 'Accounting (3)'], ['Session ID', String(p.tacacs.session)], ['Flags', 'Encrypted payload'], ['Encrypted Reply/Request', '(entire body hidden by the shared key)']] });

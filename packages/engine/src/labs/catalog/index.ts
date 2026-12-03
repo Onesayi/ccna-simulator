@@ -20,12 +20,15 @@ import { managementLabs } from './management';
 import { netconfLabs } from './netconf';
 import { dnsLabs } from './dns';
 import { reloadLabs } from './reload';
+import { archiveLabs } from './archive';
+import { tcpLabs } from './tcp';
 
 /** Suggested study order: fundamentals, switching, routing, services, then the mixed troubleshooting and capstone labs. */
 const ORDER = [
   'router-basics',
   'subnetting-hosts',
   'ipv6-addressing',
+  'tcp-handshake',
   'vlans-basic',
   'trunk-two-switches',
   'router-on-a-stick',
@@ -58,6 +61,7 @@ const ORDER = [
   'acl-standard',
   'acl-extended',
   'acl-troubleshoot',
+  'acl-established',
   'port-security',
   'port-security-errdisable',
   'dhcp-snooping',
@@ -86,6 +90,9 @@ const ORDER = [
   'factory-reset-switch',
   'password-recovery',
   'reload-safety-net',
+  'config-archive',
+  'config-replace-rollback',
+  'config-revert-timer',
   'aaa-tacacs',
   'aaa-radius-troubleshoot',
   'syslog-read',
@@ -97,12 +104,13 @@ const ORDER = [
   'netconf-troubleshoot',
   'ansible-playbook',
   'capture-the-fault',
+  'tcp-timeout-troubleshoot',
   'fix-the-office',
   'capstone-two-sites',
   'capstone-branch-internet',
 ];
 
-const ALL = [...infrastructureLabs, ...ipv6Labs, ...switchingLabs, ...stpLabs, ...discoveryLabs, ...routingLabs, ...ospfLabs, ...fhrpLabs, ...serviceLabs, ...securityLabs, ...arpSecurityLabs, ...operationsLabs, ...wirelessLabs, ...managementLabs, ...netconfLabs, ...dnsLabs, ...l2ProtectionLabs, ...qosLabs, ...qosCongestionLabs, ...fileLabs, ...reloadLabs];
+const ALL = [...infrastructureLabs, ...ipv6Labs, ...switchingLabs, ...stpLabs, ...discoveryLabs, ...routingLabs, ...ospfLabs, ...fhrpLabs, ...serviceLabs, ...securityLabs, ...arpSecurityLabs, ...operationsLabs, ...wirelessLabs, ...managementLabs, ...netconfLabs, ...dnsLabs, ...l2ProtectionLabs, ...qosLabs, ...qosCongestionLabs, ...fileLabs, ...reloadLabs, ...archiveLabs, ...tcpLabs];
 
 export const LABS: LabDefinition[] = [
   ...ORDER.map((id) => ALL.find((l) => l.id === id)).filter((l): l is LabDefinition => l !== undefined),

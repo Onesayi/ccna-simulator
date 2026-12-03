@@ -26,7 +26,7 @@ The **Labs** tab has 71 hands-on labs covering all five domains of the CCNA 200-
 
 ![The lab catalog grouped by blueprint domain, with progress saved in the browser](docs/img/catalog.png)
 
-- **Automatic checking.** Each objective is a check run against the live engine state: VLANs, access and trunk ports, sub-interfaces, SVIs, addresses, gateways, routes in the routing table, configured floating statics, OSPF neighbors, router IDs and DR/BDR roles, DHCP pools and leases, NAT and ACL placement, IPv6 addresses and routes, spanning-tree roots and port roles, PortFast and BPDU guard, EtherChannel bundles, port security and secure MACs, HSRP, VRRP and GLBP roles, storm-control levels, RA guard policies, QoS policies and trust states, traffic generator results (loss and voice quality under congestion), saved configs and backups on the server, reloads, configuration registers and scheduled reloads, TCP global synchronization, DHCP snooping trust and bindings, SSH and VTY settings, AAA method lists and logins, SNMP communities, users and traps, RESTCONF responses, WLANs, AP joins and wireless clients, NTP sync and time zones, CDP and LLDP neighbors, and real traffic: pings, traceroutes, TCP connections, DSCP markings on arrival, broadcast storms and rogue router advertisements. Configuration checks update as you type; traffic checks run when you press *Check my work*. A failed check says what it saw ("Gi0/1 is in VLAN 1"), not the answer.
+- **Automatic checking.** Each objective is a check run against the live engine state: VLANs, access and trunk ports, sub-interfaces, SVIs, addresses, gateways, routes in the routing table, configured floating statics, OSPF neighbors, router IDs and DR/BDR roles, DHCP pools and leases, NAT and ACL placement, IPv6 addresses and routes, spanning-tree roots and port roles, PortFast and BPDU guard, EtherChannel bundles, port security and secure MACs, HSRP, VRRP and GLBP roles, storm-control levels, RA guard policies, QoS policies and trust states, traffic generator results (loss and voice quality under congestion), saved configs and backups on the server, archives, the running-config after a configure replace, pending rollback timers, reloads, configuration registers and scheduled reloads, TCP global synchronization, DHCP snooping trust and bindings, SSH and VTY settings, AAA method lists and logins, SNMP communities, users and traps, RESTCONF responses, WLANs, AP joins and wireless clients, NTP sync and time zones, CDP and LLDP neighbors, and real traffic: pings, traceroutes, TCP connections, DSCP markings on arrival, broadcast storms and rogue router advertisements. Configuration checks update as you type; traffic checks run when you press *Check my work*. A failed check says what it saw ("Gi0/1 is in VLAN 1"), not the answer.
 - **Hints, quizzes and solutions.** Objectives carry optional hints, labs include multiple-choice questions on the theory behind them, and every lab has a model answer you can reveal.
 - **Progress tracking.** Completion, checks and hints used are saved in your browser, and the catalog shows progress per blueprint domain.
 - **Shareable links.** Each lab has its own URL, such as `#/labs/floating-static`.
@@ -35,7 +35,7 @@ The **Labs** tab has 71 hands-on labs covering all five domains of the CCNA 200-
 
 ### Practice exam
 
-The **Exam** tab runs timed multiple-choice exams from a bank of 200 original questions written from the v2.0 exam topics. Questions are drawn in the blueprint's proportions (25/25/20/20/10 across the five domains) at the real exam's pace of 72 seconds a question.
+The **Exam** tab runs timed multiple-choice exams from a bank of 208 original questions written from the v2.0 exam topics. Questions are drawn in the blueprint's proportions (25/25/20/20/10 across the five domains) at the real exam's pace of 72 seconds a question.
 
 - **Three lengths, or one domain.** A 20-question quick exam, a 50-question half exam or a full 100-question, 120-minute exam, mixed or limited to one domain.
 - **Exam-style navigation.** Flag questions for review, jump around with the question grid, and pick up where you left off after a reload. The exam is marked when time runs out.
@@ -45,7 +45,7 @@ The **Exam** tab runs timed multiple-choice exams from a bank of 200 original qu
 ![Practice exam results: score out of 1000, a breakdown by domain, labs to practise and a review of missed questions](docs/img/exam-results.png)
 
 <details>
-<summary>All 77 labs</summary>
+<summary>All 83 labs</summary>
 
 | Lab | Blueprint |
 | --- | --- |
@@ -75,7 +75,9 @@ The **Exam** tab runs timed multiple-choice exams from a bank of 200 original qu
 | Keep guests off the servers with a standard ACL | 4.6 |
 | Filter by port with a named extended ACL | 4.6 |
 | Fix the ACLs that broke the WAN (troubleshooting) | 4.6, 3.3.a |
+| Allow return traffic with the established keyword | 5.6, 1.5 |
 | Address a router for IPv6 | 1.4 |
+| Watch the TCP three-way handshake | 1.5 |
 | Route between IPv6 sites with statics | 3.1, 3.2.a, 3.2.b |
 | Fix the IPv6 branch (troubleshooting) | 1.4, 2.4, 3.2 |
 | Choose the root bridge per VLAN | 2.5.a, 2.5.b |
@@ -112,6 +114,9 @@ The **Exam** tab runs timed multiple-choice exams from a bank of 200 original qu
 | Reset a used switch to factory defaults | 4.2, 2.1 |
 | Recover a router with a lost enable secret | 4.2, 4.1 |
 | Use reload in as a safety net | 4.2, 4.1 |
+| Keep configuration history with the archive | 4.2 |
+| Roll back a bad change with configure replace (troubleshooting) | 4.2, 5.6 |
+| Use a rollback timer for a risky remote change | 4.2, 5.3 |
 | Central logins with TACACS+ | 4.1 |
 | RADIUS logins that never work (troubleshooting) | 4.1 |
 | Read the logs (troubleshooting) | 5.6 |
@@ -123,6 +128,7 @@ The **Exam** tab runs timed multiple-choice exams from a bank of 200 original qu
 | NETCONF that never connects (troubleshooting) | 5.3 |
 | Configure two routers with Ansible (troubleshooting) | 5.5, 5.3 |
 | Find the fault in a packet capture (troubleshooting) | 5.3, 1.6 |
+| Why does the connection time out? (troubleshooting) | 1.5, 3.3 |
 | Fix the office network (troubleshooting) | 1.6, 2.4, 3.2.b |
 | Capstone: build two sites from scratch | 2.1, 2.2, 3.2.b |
 | Capstone: branch to the internet | 1.7, 3.3, 4.3 |
@@ -147,6 +153,8 @@ The **Exam** tab runs timed multiple-choice exams from a bank of 200 original qu
 - **QoS**: DSCP marking on hosts, class maps and policy maps (marking, policing, priority, bandwidth, shaping, fair-queue, WRED, queue limits, hierarchical policies) with `service-policy` and `show policy-map interface`, and `mls qos` trust boundaries on switches. Links really congest: `speed 10|100|1000` sets what a router port can send, and a traffic generator on PCs and servers (`traffic add VOICE 172.16.0.10 rate 240 dscp ef`, then `traffic run`) loads the network and reports each flow's throughput, loss, delay and jitter. TCP flows run a congestion window that halves on loss, so UDP crowds them out of a FIFO queue and tail drop synchronizes them, which WRED breaks up; with drops and queue depths in `show policy-map interface` and `show interfaces`.
 - **File transfer**: `copy` between running-config, startup-config, flash and TFTP, FTP, SCP or SFTP servers with the IOS prompts and URLs, `ip ftp username/password`, `dir flash:` and `show startup-config`; the Linux server runs the file services.
 - **Reload and boot**: `reload` boots from the startup-config (asking to save unsaved changes), `reload in`/`reload at`/`reload cancel`/`show reload`, `show version`, `erase startup-config`, `vlan.dat` on switches, `boot system`, the configuration register, and ROMMON with Ctrl+Break for password recovery (`confreg 0x2142`). The clock runs in real time, so scheduled reloads and errdisable recovery happen while you watch.
+- **TCP connections**: telnet, SSH, HTTP(S), FTP, SCP and TACACS+ open real TCP connections: SYN, SYN-ACK, ACK with sequence and acknowledgment numbers, application data as PSH segments, FIN teardown with TIME_WAIT, and RST for a closed port. A lost SYN is retransmitted on each OS's schedule (IOS until `ip tcp synwait-time`, Windows for 21 s, Linux for 127 s), so a missing return route times out instead of failing at once; `no ip unreachables` makes a router drop silently. ACLs match `established`. `show tcp brief [all]` on IOS, `netstat` on PCs and `ss`/`netstat` on servers list connections, and the capture panel decodes it all Wireshark-style (`tcp.flags.syn == 1`, `telnet`, `http`, `tls`).
+- **Configuration archive**: `archive` with `path` (flash or a server, `$h`/`$t`), `maximum`, `write-memory` and `time-period`; `show archive`, `show archive config differences` and `incremental-diffs`; the change logger (`log config`, `logging enable`, `hidekeys`, `notify syslog`, `show archive log config all`); `configure replace <file> [list] [force] [time <min>]` in up to five passes; and the rollback timer (`configure terminal revert timer [idle] <min>`, `configure confirm`, `configure revert now|timer`).
 - **DNS**: a BIND-style DNS server on the Linux server (zone files with A, AAAA, CNAME, MX, NS, PTR and SOA records, `named-checkzone`, `rndc reload` and a query log), Windows `nslookup` (including `-type=` and reverse lookups) and ping, tracert, telnet, ssh and curl by name on PCs, DNS servers and suffixes from DHCP, and on IOS `ip domain lookup`, `ip name-server`, `ip domain name`, `ip host`, `ip dns server` (with forwarding), `show hosts` and `clear host`, including the "Translating..." pause after a mistyped command.
 - **DHCP snooping**: trusted and untrusted ports, per-VLAN enablement, option 82 insertion, the binding table, and drops logged for rogue servers and spoofed client MACs.
 - **Dynamic ARP Inspection**: per-VLAN ARP inspection against the snooping bindings, trusted ports, ARP ACLs for static hosts, optional src-mac/dst-mac/IP validation, rate limiting with err-disable, and `show ip arp inspection`.
@@ -201,8 +209,8 @@ Some decisions worth calling out:
 
 | Layer | Tool | What it covers |
 | --- | --- | --- |
-| Engine | Vitest | over 550 specs written as small labs: switching, trunks, spanning tree, EtherChannel, port security, HSRP, VRRP, GLBP, storm control, RA guard, QoS, file transfers, DHCP snooping, Dynamic ARP Inspection, IP Source Guard, packet capture, SSH, AAA, SNMP, RESTCONF, NETCONF, Ansible, DNS, wireless, NTP, CDP/LLDP, IPv4 and IPv6 routing, the IOS CLI, the PC prompt, the scheduler, the practice exam's drawing and scoring, a well-formedness check on every exam question, and every lab in the catalog. Coverage is enforced in CI (95% of lines). |
-| App | Playwright | The production build in Chromium: the demo network, pinging across routers, the IOS console, adding and deleting devices, the packet capture panel, building a WLAN in the controller GUI, configuring a router over NETCONF, completing a lab end to end, hints, solutions and deep links, and a practice exam from start to results, including a reload and the clock running out. |
+| Engine | Vitest | over 1,000 specs written as small labs: switching, trunks, spanning tree, EtherChannel, port security, HSRP, VRRP, GLBP, storm control, RA guard, QoS, file transfers, DHCP snooping, Dynamic ARP Inspection, IP Source Guard, packet capture, SSH, AAA, SNMP, RESTCONF, NETCONF, Ansible, DNS, TCP connections, the configuration archive and configure replace, wireless, NTP, CDP/LLDP, IPv4 and IPv6 routing, the IOS CLI, the PC prompt, the scheduler, the practice exam's drawing and scoring, a well-formedness check on every exam question, and every lab in the catalog. Coverage is enforced in CI (95% of lines). |
+| App | Playwright | The production build in Chromium: the demo network, pinging across routers, the IOS console, adding and deleting devices, the packet capture panel, building a WLAN in the controller GUI, configuring a router over NETCONF, rolling back with configure replace, a TCP connection timing out, completing a lab end to end, hints, solutions and deep links, and a practice exam from start to results, including a reload and the clock running out. |
 
 ```bash
 npm test              # engine unit tests
@@ -253,7 +261,7 @@ Add the lab's id to the order in `catalog/index.ts` and `npm test` will prove it
 
 ## Roadmap
 
-Delivered so far: IPv6, Rapid PVST+, FHRP, EtherChannel, port security, DHCP snooping, Dynamic ARP Inspection, IP Source Guard, NTP, SSH, AAA, SNMP, RESTCONF, NETCONF, Ansible, wireless, the packet capture panel, VRRP/GLBP, storm control, RA guard, QoS (with real congestion), file transfer, the practice exam, Tab completion, DNS, reload with ROMMON password recovery, and TCP congestion control in the traffic generator. See [docs/design.md](docs/design.md) for what is simplified.
+Delivered so far: IPv6, Rapid PVST+, FHRP, EtherChannel, port security, DHCP snooping, Dynamic ARP Inspection, IP Source Guard, NTP, SSH, AAA, SNMP, RESTCONF, NETCONF, Ansible, wireless, the packet capture panel, VRRP/GLBP, storm control, RA guard, QoS (with real congestion), file transfer, the practice exam, Tab completion, DNS, reload with ROMMON password recovery, TCP congestion control in the traffic generator, TCP connections (handshake, teardown, retransmission and timeouts), and the configuration archive with configure replace. See [docs/design.md](docs/design.md) for what is simplified.
 
 ## License
 

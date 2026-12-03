@@ -2,6 +2,7 @@ import { isValidIp } from '../core/addressing';
 import { CDP_MAC, LLDP_MAC, type DiscoveryPdu, type DnsMessage, type DnsRecord, type Frame, type SnmpMessage, type TcpPacket, type UdpPacket } from '../core/frames';
 import { IosDnsConfig, addressFromReverse, canonicalName } from '../services/dns';
 import { Aaa, type AaaContext } from '../services/aaa';
+import { ConfigArchive, type RevertTimer } from '../services/archive';
 import { CDP_HOLDTIME, Discovery, LLDP_HOLDTIME, advertisedAddress } from '../services/discovery';
 import { Management, type LoginResult, type Transport } from '../services/management';
 import { NetconfServer, NETCONF_PORT } from '../services/netconf';
@@ -9,7 +10,7 @@ import { NtpClock } from '../services/ntp';
 import { SnmpAgent } from '../services/snmp';
 import { buildMib } from '../services/snmp-mib';
 import { rebuildInPlace, type Interface } from './device';
-import { IpDevice, LIMITED_BROADCAST } from './ip-device';
+import { IpDevice, LIMITED_BROADCAST, type SynTiming } from './ip-device';
 
 /** `ip http server`, `ip http secure-server` and `restconf`. */
 export interface HttpConfig {
@@ -121,6 +122,12 @@ export abstract class IosDevice extends IpDevice {
   configDirty = false;
   /** The startup-config was skipped at the last boot (empty NVRAM, or register 0x2142). */
   bootedBlank = false;
+  /** `ip tcp synwait-time`: how long an outgoing connection waits for its SYN-ACK. */
+  synWaitSeconds = 30;
+  /** `archive`: configuration archives and the configuration change logger. */
+  readonly archive = new ConfigArchive();
+  /** `configure terminal revert timer` / `configure replace ... time`: a rollback waiting for `configure confirm`. */
+  revert?: RevertTimer;
 
   constructor(hostname: string) {
     super(hostname);
@@ -195,6 +202,10 @@ export abstract class IosDevice extends IpDevice {
       version: this.software,
       chassisId: this.interfaces[0]!.mac,
     };
+  }
+
+  protected override get synTiming(): SynTiming {
+    return { rto: 2_000, giveUpMs: this.synWaitSeconds * 1000 };
   }
 
   protected override get listeningPorts(): readonly number[] {
@@ -416,6 +427,14 @@ export abstract class IosDevice extends IpDevice {
 
   /** Set by the CLI module: replays configuration text through the real command parser. */
   static applyConfig?: ConfigApplier;
+  /** Set by the CLI module: a privileged configuration shell that is not a person (boot, configure replace). */
+  static openShell?: (d: IosDevice) => { execute(line: string): string };
+  /** Set by the CLI module: periodic archives and rollback timers. Returns true when something happened. */
+  static onTimers?: (d: IosDevice) => boolean;
+  /** Set by the CLI module: the configuration change logger and the idle revert timer. */
+  static onConfigCommand?: (d: IosDevice, session: { sessionId: number; user: string }, command: string, depth: number) => void;
+  /** Set by the CLI module: `archive write-memory` after the configuration is saved. */
+  static onSave?: (d: IosDevice) => void;
   /** The hostname a factory-fresh device boots with ("Router", "Switch"). */
   abstract readonly defaultHostname: string;
 
@@ -426,8 +445,9 @@ export abstract class IosDevice extends IpDevice {
 
   /** A due `reload in` or `reload at` fires once the virtual clock reaches it. */
   override runTimers(): boolean {
+    const fired = IosDevice.onTimers?.(this) ?? false;
     const due = this.scheduledReload;
-    if (!due || this.now < due.at) return false;
+    if (!due || this.now < due.at) return fired;
     const reason = due.reason ?? 'Reload Command';
     this.reload(reason);
     this.shutdownNotice = `\n\n***\n*** --- SHUTDOWN NOW ---\n***\n\n%SYS-5-RELOAD: Reload requested by ${due.by}. Reload Reason: ${reason}.`;

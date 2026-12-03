@@ -7,8 +7,10 @@ import { CLIENT_HELLO, EOM, NETCONF_PORT, netconfMessage, rpc, serverHello, type
 import { restconf } from '../services/restconf';
 import { MIB2_ROOT, compareOid, formatVarbind, resolveOid, translateOid } from '../services/snmp';
 import { PcShell } from './pc-shell';
+import { linuxSs } from './commands-tcp';
 import { configFile } from './commands-files';
-import { deviceAt, type Shell } from './remote';
+import { SessionLink, deviceAt, type Shell } from './remote';
+import type { ConnectResult } from '../devices/ip-device';
 import { CliSession } from './session';
 import { runningConfig } from './show';
 import { canonicalName, checkZoneReport, parseZone } from '../services/dns';
@@ -34,7 +36,8 @@ const SERVER_HELP = `Server commands (the PC commands work too: ping, traceroute
   cat > <file> <<EOF ... EOF                            Write a file (or use the Files tab); >> appends
   named-checkzone <zone> <file>                         DNS server: check a zone file (<zone>.zone or db.<zone>)
   rndc reload                                           DNS server: load every zone and report
-  cat /var/log/named.log                                DNS queries answered`;
+  cat /var/log/named.log                                DNS queries answered
+  ss -tan | netstat -tan                                TCP connections and listening ports`;
 
 /** Splits a command line on spaces, keeping 'quoted strings' and "quoted strings" together. */
 export function splitArgs(line: string): string[] {
@@ -146,6 +149,9 @@ export class ServerShell extends PcShell {
         return this.playbook(rest);
       case 'curl':
         return this.curl(rest);
+      case 'ss':
+      case 'netstat':
+        return linuxSs(this.server);
       case 'netconf-console':
       case 'netconf-console2':
         return this.netconfConsole(rest);
@@ -339,16 +345,25 @@ export class ServerShell extends PcShell {
     if (!target) return super.curl([url!]);
     const port = portText ? Number(portText) : scheme!.toLowerCase() === 'https' ? 443 : 80;
     const r = this.connect(host!, port);
-    if (r.status === 'refused') return `curl: (7) Failed to connect to ${host} port ${port} after 0 ms: Connection refused`;
-    if (r.status !== 'open') return `curl: (28) Failed to connect to ${host} port ${port} after 2000 ms: Timeout was reached`;
-    if (scheme!.toLowerCase() === 'https' && !insecure) return 'curl: (60) SSL certificate problem: self-signed certificate\nMore details here: https://curl.se/docs/sslcerts.html\n\n(The device uses a self-signed certificate: add -k to accept it.)';
+    if (r.status === 'refused') return `curl: (7) Failed to connect to ${host} port ${port} after ${r.elapsedMs ?? 0} ms: Connection refused`;
+    if (r.status === 'unreachable' || r.status === 'no-route') return `curl: (7) Failed to connect to ${host} port ${port} after ${r.elapsedMs ?? 0} ms: No route to host`;
+    if (r.status !== 'open') return `curl: (28) Failed to connect to ${host} port ${port} after ${r.elapsedMs ?? 0} ms: Couldn't connect to server`;
+    if (scheme!.toLowerCase() === 'https' && !insecure) {
+      this.server.tcpClose(r);
+      return 'curl: (60) SSL certificate problem: self-signed certificate\nMore details here: https://curl.se/docs/sslcerts.html\n\n(The device uses a self-signed certificate: add -k to accept it.)';
+    }
+    const request = `${method} ${path} HTTP/1.1\r\nHost: ${host}\r\nAuthorization: Basic ${user ? '(credentials)' : ''}\r\n\r\n${data ?? ''}`;
+    const respond = (status: number, reason: string, body: string): string => {
+      this.http(r, request, `HTTP/1.1 ${status} ${reason}\r\n\r\n${body}`);
+      return `${head(status, reason)}${body}`.trimEnd();
+    };
     const head = (status: number, reason: string) => (include ? `HTTP/1.1 ${status} ${reason}\nServer: nginx\nContent-Type: application/yang-data+json\n\n` : '');
-    if (!path.startsWith('/restconf') || !target.http.restconf || port !== 443) return `${head(404, 'Not Found')}<html><body><h1>404 Not Found</h1></body></html>`;
+    if (!path.startsWith('/restconf') || !target.http.restconf || port !== 443) return respond(404, 'Not Found', '<html><body><h1>404 Not Found</h1></body></html>');
     const [name, password] = (user ?? '').split(':');
-    if (!this.restconfLogin(target, name, password)) return `${head(401, 'Unauthorized')}{\n  "ietf-restconf:errors": {\n    "error": [\n      {\n        "error-type": "protocol",\n        "error-tag": "access-denied"\n      }\n    ]\n  }\n}`;
+    if (!this.restconfLogin(target, name, password)) return respond(401, 'Unauthorized', '{\n  "ietf-restconf:errors": {\n    "error": [\n      {\n        "error-type": "protocol",\n        "error-tag": "access-denied"\n      }\n    ]\n  }\n}');
     const res = restconf(target, method, path, data);
     this.server.network?.converge();
-    return `${head(res.status, res.reason)}${res.body ?? ''}`.trimEnd();
+    return respond(res.status, res.reason, res.body ?? '');
   }
 
   /** RESTCONF needs a privilege 15 user: from AAA when it is on, otherwise the local database. */
@@ -369,18 +384,22 @@ export class ServerShell extends PcShell {
    * AAA, so they fail without `aaa new-model`, and the session gets the privilege EXEC
    * authorization grants (every RPC is refused below 15).
    */
-  private netconfOpen(host: string | undefined, port: number, user: string | undefined, password: string | undefined, tool: string): { target: IosDevice; session: NetconfSession } | string {
+  private netconfOpen(host: string | undefined, port: number, user: string | undefined, password: string | undefined, tool: string, opened?: ConnectResult): { target: IosDevice; session: NetconfSession; conn: ConnectResult } | string {
     const ssh = tool === 'ssh';
     if (!host || !isValidIp(host)) return ssh ? `ssh: Could not resolve hostname ${host ?? ''}: Name or service not known` : `${tool}: error: a valid --host is required`;
-    const r = this.connect(host, port);
+    const r = opened ?? this.connect(host, port);
     const target = deviceAt(this.server, host);
     if (r.status === 'refused') return ssh ? `ssh: connect to host ${host} port ${port}: Connection refused` : `${tool}: [Errno 111] Connection refused`;
     if (r.status !== 'open' || !target) return ssh ? `ssh: connect to host ${host} port ${port}: Connection timed out` : `${tool}: timed out`;
-    if (!user || !target.aaa.newModel) return ssh ? `${user ?? 'root'}@${host}: Permission denied (password).` : `${tool}: Authentication failed.`;
+    const fail = (text: string): string => {
+      this.server.tcpClose(r);
+      return text;
+    };
+    if (!user || !target.aaa.newModel) return fail(ssh ? `${user ?? 'root'}@${host}: Permission denied (password).` : `${tool}: Authentication failed.`);
     const login = target.login('vty', 'ssh', user, password);
-    if (!login.ok) return ssh ? `${user}@${host}: Permission denied (password).` : `${tool}: Authentication failed.`;
+    if (!login.ok) return fail(ssh ? `${user}@${host}: Permission denied (password).` : `${tool}: Authentication failed.`);
     const sourceIp = this.server.nic.ip?.address ?? '0.0.0.0';
-    return { target, session: target.netconf.open(user, sourceIp, login.privilege) };
+    return { target, session: target.netconf.open(user, sourceIp, login.privilege), conn: r };
   }
 
   private send(target: IosDevice, session: NetconfSession, text: string) {
@@ -447,6 +466,7 @@ export class ServerShell extends PcShell {
       if (r.close) break;
     }
     if (!session.closed) target.netconf.close(session);
+    this.server.tcpClose(opened.conn);
     this.server.network?.converge();
     return out.join('\n');
   }
@@ -472,10 +492,11 @@ export class ServerShell extends PcShell {
     if (r.status !== 'open') return `ssh: connect to host ${host} port ${port}: Connection timed out`;
     const who = user ?? 'root';
     this.io.ask(`${who}@${host}'s password: `, (pw) => {
-      const opened = this.netconfOpen(host, port, who, pw, 'ssh');
+      const opened = this.netconfOpen(host, port, who, pw, 'ssh', r);
       if (typeof opened === 'string') return opened;
       const { target, session } = opened;
-      this.io.remote = { shell: new NetconfShell((text) => this.send(target, session, text)), host, onClose: () => target.netconf.close(session) };
+      const link = new SessionLink(this.server, r, 'ssh');
+      this.io.remote = { shell: new NetconfShell((text) => this.send(target, session, text)), host, onClose: () => target.netconf.close(session), link };
       return `${serverHello(session)}\n${EOM}`;
     }, true);
     return '';
@@ -499,16 +520,19 @@ export class ServerShell extends PcShell {
     if (text === undefined) return `ERROR! the playbook: ${book} could not be found`;
     const inv = inventory === undefined ? files.get('hosts') : files.get(strip(inventory));
     if (inv === undefined) return `[WARNING]: Unable to parse ${inventory ?? '/etc/ansible/hosts'} as an inventory source\n[WARNING]: No inventory was parsed, only implicit localhost is available\nERROR! Specified inventory, host pattern and/or --limit leaves us with no hosts to target.`;
-    const out = runPlaybook(text, inv, this.connector());
+    const opened: ConnectResult[] = [];
+    const out = runPlaybook(text, inv, this.connector(opened));
+    for (const r of opened) this.server.tcpClose(r);
     this.server.network?.converge();
     return out;
   }
 
   /** How Ansible's network_cli reaches a device: TCP 22, an SSH login, then commands in the session. */
-  private connector(): Connector {
+  private connector(opened: ConnectResult[]): Connector {
     return (address, user, password) => {
       if (!isValidIp(address)) return { error: `ssh connection failed: ssh connect failed: [Errno -2] Name or service not known` };
       const r = this.connect(address, 22);
+      if (r.status === 'open') opened.push(r);
       if (r.status === 'refused') return { error: 'ssh connection failed: ssh connect failed: [Errno 111] Connection refused' };
       if (r.status !== 'open') return { error: 'ssh connection failed: ssh connect failed: timed out' };
       const target = deviceAt(this.server, address);
