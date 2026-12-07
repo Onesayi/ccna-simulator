@@ -109,6 +109,9 @@ export const MANAGEMENT_COMMANDS: Command[] = [
   { syntax: 'no lldp run', modes: ['config'], help: 'Disable LLDP', run: (s) => void (requireIos(s).discovery.lldpEnabled = false) },
   { syntax: 'cdp enable', modes: PORT_MODES, help: 'Run CDP on this port', run: (s) => void delete physical(s).cdp },
   { syntax: 'no cdp enable', modes: PORT_MODES, help: 'Stop CDP on this port', run: (s) => void (physical(s).cdp = false) },
+  // Auto-MDIX: the port swaps its transmit and receive pairs to suit either cable type.
+  { syntax: 'mdix auto', modes: PORT_MODES, help: 'Detect the cable type and swap pairs automatically (default)', run: (s) => void delete physical(s).mdix },
+  { syntax: 'no mdix auto', modes: PORT_MODES, help: 'Fixed pin-out: the port needs the textbook cable type', run: (s) => void (physical(s).mdix = false) },
   { syntax: 'lldp transmit', modes: PORT_MODES, help: 'Send LLDP on this port', run: (s) => {
     const i = physical(s);
     if (i.lldp) delete i.lldp.transmit;

@@ -1,5 +1,5 @@
 import type { Frame } from '../core/frames';
-import type { Link, Topology } from '../core/topology';
+import { cableWorks, type Link, type Topology } from '../core/topology';
 import type { ScheduledEvent } from '../core/scheduler';
 import { nextMac, type Ipv4Address, type MacAddress } from '../core/addressing';
 import type { Ipv6Address } from '../core/ipv6';
@@ -125,6 +125,8 @@ export interface Interface {
   ipv6?: Ipv6InterfaceConfig;
   /** `no cdp enable` sets this to false. */
   cdp?: boolean;
+  /** `no mdix auto` sets this to false. Auto-MDIX is on by default, so any cable type works. */
+  mdix?: boolean;
   /** `no lldp transmit` / `no lldp receive`. */
   lldp?: { transmit?: boolean; receive?: boolean };
   /** HSRP groups on this interface (`standby ...`). */
@@ -240,12 +242,15 @@ export interface InterfaceOspfConfig {
   network?: 'broadcast' | 'point-to-point';
 }
 
-/** Ethernet only comes up when both ends of the cable are enabled; a shut (or err-disabled) far end leaves us down/down. */
+/**
+ * Ethernet only comes up when both ends of the cable are enabled and the pairs line up; a shut (or
+ * err-disabled) far end, or the wrong cable with Auto-MDIX off at both ends, leaves us down/down.
+ */
 export function peerUp(i: Interface): boolean {
   const link = i.link;
   if (!link) return false;
   const far = link.a === i ? link.b : link.a;
-  return far.adminUp && !far.errDisabled;
+  return far.adminUp && !far.errDisabled && cableWorks(link);
 }
 
 export function shortName(name: string): string {

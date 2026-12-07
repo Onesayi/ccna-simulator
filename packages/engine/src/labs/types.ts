@@ -1,5 +1,6 @@
 import type { DnsType } from '../core/frames';
 import type { Device } from '../devices/device';
+import type { CableType } from '../core/topology';
 
 /** The five domains of the CCNA 200-301 v2.0 blueprint. */
 export const DOMAINS = {
@@ -54,8 +55,11 @@ export interface LabDeviceSpec {
 
 export interface LabTopology {
   devices: LabDeviceSpec[];
-  /** Cables as "PC1 Eth0", "SW1 Gi0/1" pairs, using the hostnames above. */
-  links: [string, string][];
+  /**
+   * Cables as "PC1 Eth0", "SW1 Gi0/1" pairs, using the hostnames above. A third entry forces the
+   * cable type; without it the right one for the device pair is used.
+   */
+  links: ([string, string] | [string, string, CableType])[];
 }
 
 /**

@@ -39,10 +39,18 @@ header { flex-wrap: wrap; }
 .device-node .name { font-weight: 600; }
 .device-node .addr { color: var(--muted); font-size: 11px; font-family: ui-monospace, Menlo, monospace; }
 .device-node .react-flow__handle { width: 8px; height: 8px; background: var(--muted); opacity: 0.5; }
-.react-flow__edge.link-up .react-flow__edge-path { stroke: #22a06b; stroke-width: 2; }
-.react-flow__edge.link-down .react-flow__edge-path { stroke: #d1453b; stroke-width: 2; stroke-dasharray: 6 4; }
-.react-flow__edge.link-blocked .react-flow__edge-path { stroke: #d97706; stroke-width: 2; stroke-dasharray: 2 4; }
+/* Cables: the line shows the cable type (solid straight-through, dashed crossover); the light at each end shows that port's state. */
+.react-flow__edge.cable-straight .react-flow__edge-path, .react-flow__edge.cable-crossover .react-flow__edge-path { stroke: #334155; stroke-width: 2; }
+.react-flow__edge.cable-crossover .react-flow__edge-path { stroke-dasharray: 8 5; }
+.react-flow__edge.link-down .react-flow__edge-path { opacity: 0.55; }
 .react-flow__edge.link-bundled .react-flow__edge-path { stroke-width: 4; }
+.port-light { stroke: var(--panel); stroke-width: 1.5; pointer-events: none; }
+.port-light.up { fill: #22c55e; }
+.port-light.blocked { fill: #f59e0b; }
+.port-light.down { fill: #ef4444; }
+@media (prefers-color-scheme: dark) {
+  .react-flow__edge.cable-straight .react-flow__edge-path, .react-flow__edge.cable-crossover .react-flow__edge-path { stroke: #a3b1c2; }
+}
 .react-flow__edge.link-air .react-flow__edge-path { stroke: #3b82f6; stroke-width: 1.5; stroke-dasharray: 3 5; }
 .react-flow__edge-text { font-size: 11px; fill: var(--text); }
 .react-flow__edge-textbg { fill: var(--panel); }
@@ -261,3 +269,14 @@ header button.active { background: #2563eb; border-color: #2563eb; color: #fff; 
   .device-icon .ico-cloud { fill: #1e3a5f; stroke: #7cc0f5; }
 }
 .toolbar .add-device { display: inline-flex; align-items: center; gap: 4px; }
+.toolbar .cable-pick { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--muted); margin-left: 4px; }
+.toolbar .cable-pick select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 3px 4px; }
+.cable-legend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; color: var(--muted); background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; }
+.cable-legend line { stroke: #334155; stroke-width: 2; }
+.cable-legend .lg-crossover { stroke-dasharray: 8 5; }
+.cable-legend .lg-lights { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; }
+.port-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.port-dot.up { background: #22c55e; }
+.port-dot.blocked { background: #f59e0b; }
+.port-dot.down { background: #ef4444; }
+@media (prefers-color-scheme: dark) { .cable-legend line { stroke: #a3b1c2; } }

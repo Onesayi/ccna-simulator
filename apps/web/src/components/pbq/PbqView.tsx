@@ -65,7 +65,7 @@ function HeroArt() {
         </g>
       ))}
       <text x="210" y="195" className="sub">
-        STP blocks SW1 ⇄ SW2
+        crossover · STP blocking
       </text>
       <g className="term">
         <rect x="262" y="256" width="150" height="30" rx="5" />
