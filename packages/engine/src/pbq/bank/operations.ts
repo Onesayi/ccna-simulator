@@ -1,0 +1,126 @@
+import type { Pbq } from '../types';
+
+const LEVELS = ['emergencies', 'alerts', 'critical', 'errors', 'warnings', 'notifications', 'informational', 'debugging'];
+
+/** Domain 5.0: AI, and Network Operations and Management. Every question is original. */
+export const operationsPbqs: Pbq[] = [
+  {
+    id: 'syslog-levels',
+    type: 'order',
+    title: 'Order the syslog severity levels',
+    domain: '5.0',
+    objective: '5.6',
+    prompt: 'Put the syslog severity levels in order, from level **0** at the top to level **7** at the bottom.',
+    steps: [
+      { label: 'Emergencies: the system is unusable' },
+      { label: 'Alerts: immediate action needed' },
+      { label: 'Critical: critical conditions' },
+      { label: 'Errors: error conditions' },
+      { label: 'Warnings: warning conditions' },
+      { label: 'Notifications: normal but significant' },
+      { label: 'Informational: informational messages' },
+      { label: 'Debugging: debug output' },
+    ],
+    explain: 'A mnemonic: "Every Awesome Cisco Engineer Will Need Ice cream Daily". `logging trap 4` sends levels 0 to 4: a level includes everything more severe.',
+    labs: ['syslog-read'],
+  },
+  {
+    id: 'syslog-parse',
+    type: 'fill',
+    title: 'Read syslog messages',
+    domain: '5.0',
+    objective: '5.6',
+    prompt: 'Read each message in the exhibit and fill in its facility, severity level, level name and mnemonic.',
+    exhibit: `1  *Dec  7 14:02:11.123: %LINEPROTO-5-UPDOWN: Line protocol on Interface GigabitEthernet0/1, changed state to down
+2  *Dec  7 14:02:40.877: %OSPF-5-ADJCHG: Process 1, Nbr 2.2.2.2 on GigabitEthernet0/1 from FULL to DOWN, Neighbor Down: Dead timer expired
+3  *Dec  7 14:05:02.310: %SYS-2-MALLOCFAIL: Memory allocation of 65536 bytes failed
+4  *Dec  7 14:09:15.004: %SEC-6-IPACCESSLOGP: list GUEST-IN denied tcp 192.168.20.10(51514) -> 192.168.30.100(80), 1 packet`,
+    columns: ['Facility', 'Level', 'Level name', 'Mnemonic'],
+    rowHeading: 'Message',
+    rows: [
+      {
+        label: 'Message 1',
+        blanks: [{ kind: 'text', answer: 'LINEPROTO' }, { kind: 'number', answer: '5' }, { kind: 'select', options: LEVELS, answer: 'notifications' }, { kind: 'text', answer: 'UPDOWN' }],
+      },
+      {
+        label: 'Message 2',
+        blanks: [{ kind: 'text', answer: 'OSPF' }, { kind: 'number', answer: '5' }, { kind: 'select', options: LEVELS, answer: 'notifications' }, { kind: 'text', answer: 'ADJCHG' }],
+      },
+      {
+        label: 'Message 3',
+        blanks: [{ kind: 'text', answer: 'SYS' }, { kind: 'number', answer: '2' }, { kind: 'select', options: LEVELS, answer: 'critical' }, { kind: 'text', answer: 'MALLOCFAIL' }],
+      },
+      {
+        label: 'Message 4',
+        blanks: [{ kind: 'text', answer: 'SEC' }, { kind: 'number', answer: '6' }, { kind: 'select', options: LEVELS, answer: 'informational' }, { kind: 'text', answer: 'IPACCESSLOGP' }],
+      },
+    ],
+    explain: 'The format is %FACILITY-SEVERITY-MNEMONIC: description. The timestamp comes from `service timestamps log datetime`; the asterisk means the clock is not authoritative (not synced by NTP).',
+    labs: ['syslog-read', 'ntp-clock'],
+  },
+  {
+    id: 'snmp-terms',
+    type: 'match',
+    title: 'SNMP building blocks',
+    domain: '5.0',
+    objective: '5.4',
+    prompt: 'Match each description to the SNMP term. (Two terms are not used.)',
+    poolLabel: 'SNMP terms',
+    tokens: ['Manager', 'Agent', 'MIB', 'OID', 'Get', 'Set', 'Trap', 'Inform', 'Community', 'Syslog', 'NetFlow'],
+    slots: [
+      { label: 'The network management station that polls devices', answer: 'Manager' },
+      { label: 'Software on the managed device that answers requests', answer: 'Agent' },
+      { label: 'The structured collection of variables a device exposes', answer: 'MIB' },
+      { label: 'The dotted numeric name of one variable, such as 1.3.6.1.2.1.1.5.0', answer: 'OID' },
+      { label: 'The manager reads a value from the device', answer: 'Get' },
+      { label: 'The manager changes a value on the device', answer: 'Set' },
+      { label: 'An unsolicited alert the agent sends and nobody acknowledges', answer: 'Trap' },
+      { label: 'An unsolicited alert that the manager acknowledges', answer: 'Inform' },
+      { label: 'The shared string SNMPv1 and v2c use in place of a password', answer: 'Community' },
+    ],
+    explain: 'Agents listen on UDP 161; managers receive traps and informs on UDP 162. SNMPv3 replaces communities with users that can authenticate (auth) and encrypt (priv).',
+    labs: ['snmp-v2c-traps', 'snmpv3-secure'],
+  },
+  {
+    id: 'ansible-terms',
+    type: 'match',
+    title: 'Ansible building blocks',
+    domain: '5.0',
+    objective: '5.5',
+    prompt: 'Match each description to the Ansible term. (Some terms are not used.)',
+    poolLabel: 'Ansible terms',
+    tokens: ['Inventory', 'Playbook', 'Play', 'Task', 'Module', 'SSH', 'ansible-playbook', 'Agent', 'Manifest', 'SNMP'],
+    slots: [
+      { label: 'The file that lists the managed hosts and their groups', answer: 'Inventory' },
+      { label: 'A YAML file containing one or more plays', answer: 'Playbook' },
+      { label: 'Maps a group of hosts to an ordered list of tasks', answer: 'Play' },
+      { label: 'One named action that calls a module with arguments', answer: 'Task' },
+      { label: 'The code that does the work, such as cisco.ios.ios_command', answer: 'Module' },
+      { label: 'How Ansible usually reaches IOS devices, with nothing installed on them', answer: 'SSH' },
+      { label: 'The command that runs a playbook from the control node', answer: 'ansible-playbook' },
+    ],
+    explain: 'Ansible is agentless and push-based: the control node connects out (SSH, or NETCONF/HTTPS APIs) and runs tasks in order. Puppet and Chef use agents and manifests or recipes.',
+    labs: ['ansible-playbook'],
+  },
+  {
+    id: 'management-approaches',
+    type: 'categorize',
+    title: 'Device, controller or cloud management?',
+    domain: '5.0',
+    objective: '5.3',
+    prompt: 'Sort each statement by the network management approach it describes.',
+    buckets: ['Device-based', 'Controller-based', 'Cloud-based'],
+    items: [
+      { label: 'An engineer configures each switch one at a time over SSH or the console', bucket: 'Device-based' },
+      { label: 'Every change is repeated per device, so configurations drift apart', bucket: 'Device-based' },
+      { label: 'There is no central view; state is read device by device with show commands', bucket: 'Device-based' },
+      { label: 'An on-premises server programs devices through southbound APIs such as NETCONF', bucket: 'Controller-based' },
+      { label: 'Applications drive the network through a northbound REST API on the controller', bucket: 'Controller-based' },
+      { label: 'Intent-based policy is defined once in a campus controller and pushed to many devices', bucket: 'Controller-based' },
+      { label: 'Devices call home to a vendor-hosted dashboard over the internet', bucket: 'Cloud-based' },
+      { label: 'Firmware upgrades are scheduled from a web portal that the vendor runs', bucket: 'Cloud-based' },
+    ],
+    explain: 'Controllers separate the management and control decisions from the devices: southbound interfaces talk to devices, northbound interfaces to applications and people. Cloud management moves the controller into a vendor service.',
+    labs: ['restconf-api', 'netconf-yang'],
+  },
+];

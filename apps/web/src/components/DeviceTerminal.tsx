@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
-import type { Device } from '@ccna-sim/engine';
+import type { Device, Shell } from '@ccna-sim/engine';
 import { useNetwork } from '../state/network';
 
 /**
@@ -14,13 +14,17 @@ const SLOW_OUTPUTS: { pattern: RegExp; pauseMs: number }[] = [
   { pattern: /^([\s\S]*Trying [^\n]*\.\.\. ?)\n(% Connection timed out[\s\S]*)$/, pauseMs: 3000 },
 ];
 
-/** An xterm.js console bound to one device: the IOS CLI for routers and switches, a command prompt for PCs. */
-export function DeviceTerminal({ device }: { device: Device }) {
+/**
+ * An xterm.js console bound to one device: the IOS CLI for routers and switches, a command prompt for PCs.
+ * By default it uses the sandbox or lab network's shell; the PBQ trainer passes its own `shell` and `onCommand`.
+ */
+export function DeviceTerminal({ device, shell: own, onCommand }: { device: Device; shell?: Shell; onCommand?: () => void }) {
   const host = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const { shellFor, touch } = useNetwork.getState();
-    const shell = shellFor(device);
+    const shell = own ?? shellFor(device);
+    const changed = onCommand ?? touch;
     const term = new Terminal({ fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 12, cursorBlink: true, convertEol: true });
     // Size the terminal to its panel so long IOS lines wrap instead of running off the edge.
     const fit = new FitAddon();
@@ -52,7 +56,7 @@ export function DeviceTerminal({ device }: { device: Device }) {
       prompt();
       term.write(line);
     };
-    const unsubscribe = useNetwork.subscribe((s, prev) => {
+    const unsubscribe = own ? () => {} : useNetwork.subscribe((s, prev) => {
       if (s.breaks !== prev.breaks) {
         line = '';
         show(shell.sendBreak?.() ?? '');
@@ -63,7 +67,10 @@ export function DeviceTerminal({ device }: { device: Device }) {
     // Ctrl+Break (or Pause) sends a break, as a terminal emulator does on a console cable.
     term.attachCustomKeyEventHandler((e) => {
       if (e.type === 'keydown' && (e.key === 'Pause' || e.key === 'Cancel')) {
-        useNetwork.getState().sendBreak();
+        if (own) {
+          line = '';
+          show(own.sendBreak?.() ?? '');
+        } else useNetwork.getState().sendBreak();
         return false;
       }
       return true;
@@ -79,7 +86,7 @@ export function DeviceTerminal({ device }: { device: Device }) {
         cursor = history.length;
         executing = true;
         const out = shell.execute(line);
-        touch();
+        changed();
         executing = false;
         line = '';
         const slow = SLOW_OUTPUTS.map((s) => ({ m: s.pattern.exec(out), pauseMs: s.pauseMs })).find((s) => s.m);
@@ -145,7 +152,7 @@ export function DeviceTerminal({ device }: { device: Device }) {
       sub.dispose();
       term.dispose();
     };
-  }, [device]);
+  }, [device, own, onCommand]);
 
   return <div ref={host} className="terminal" />;
 }

@@ -85,6 +85,29 @@ test('exam: results by domain with labs to practise', async ({ page }) => {
   await page.screenshot({ path: out('exam-results.png') });
 });
 
+test('pbq: home page and a CLI simulation checked', async ({ page }) => {
+  const now = Date.now();
+  const stat = (box: number, last: number) => ({ box, due: now + box * 86_400_000, last, best: last, attempts: box, at: now });
+  await page.addInitScript(
+    (stats) => localStorage.setItem('ccna-sim:pbq-stats:v1', JSON.stringify(stats)),
+    { 'subnet-table': stat(3, 1), 'vlsm-plan': stat(2, 0.92), 'ipv6-types': stat(1, 0.8), 'vlan-trunk': stat(3, 1), 'rstp-roles': stat(1, 0.78), 'route-lookup': stat(2, 1), 'admin-distance': stat(1, 0.75), 'dns-records': stat(1, 0.5) },
+  );
+  await page.goto('./#/pbq');
+  await page.screenshot({ path: out('pbq-home.png') });
+  await page.getByRole('button', { name: 'Add a branch router to OSPF' }).click();
+  await page.getByRole('tab', { name: 'R3' }).click();
+  await page.locator('.pbq-lab-console .xterm-screen').click();
+  for (const line of ['enable', 'conf t', 'router ospf 1', 'router-id 3.3.3.3', 'network 10.0.13.0 0.0.0.3 area 0', 'network 192.168.3.0 0.0.0.255 area 0', 'end', 'show ip ospf neighbor']) {
+    await page.keyboard.type(line);
+    await page.keyboard.press('Enter');
+  }
+  await page.getByLabel("R3's route to 192.168.1.0/24 shows [110/2]. What is the 2?").selectOption({ index: 2 });
+  await page.getByRole('button', { name: 'Check answer' }).click();
+  await expect(page.getByRole('status')).toContainText('correct');
+  await page.locator('main.catalog-wrap').evaluate((el) => el.scrollTo(0, 0));
+  await page.screenshot({ path: out('pbq-lab.png') });
+});
+
 // A short walkthrough for the top of the README: open a lab, configure the router, watch objectives pass.
 // Needs ffmpeg on PATH to turn the recording into a GIF; skipped otherwise.
 test('walkthrough.gif', async ({ browser }) => {
