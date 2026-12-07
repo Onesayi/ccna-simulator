@@ -22,7 +22,7 @@ A browser-based network simulator for studying the Cisco CCNA 200-301 v2.0 exam.
 
 ### Study mode
 
-The **Labs** tab has 71 hands-on labs covering all five domains of the CCNA 200-301 v2.0 blueprint: guided labs, troubleshooting labs with planted faults, and open-ended challenges.
+The **Labs** tab has 84 hands-on labs covering all five domains of the CCNA 200-301 v2.0 blueprint: guided labs, troubleshooting labs with planted faults, and open-ended challenges.
 
 ![The lab catalog grouped by blueprint domain, with progress saved in the browser](docs/img/catalog.png)
 
@@ -66,11 +66,12 @@ The **PBQ** tab practises performance-based questions: hands-on items scored wit
 ![A CLI simulation PBQ: the topology, requirements and questions beside a live IOS console, checked with partial credit](docs/img/pbq-lab.png)
 
 <details>
-<summary>All 83 labs</summary>
+<summary>All 84 labs</summary>
 
 | Lab | Blueprint |
 | --- | --- |
 | Bring a router online | 1.3, 2.1.a |
+| Pick the right Ethernet cable (troubleshooting) | 1.3 |
 | Address hosts from a VLSM plan | 1.3 |
 | Separate two departments with VLANs | 2.2, 2.4 |
 | Trunk VLANs between two switches | 2.1.b, 2.2 |

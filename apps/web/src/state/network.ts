@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { CliSession, Pc, Router, Switch, Topology, createDevice, createShell, type Device, type Shell } from '@ccna-sim/engine';
+import { CliSession, Pc, Router, Switch, Topology, createDevice, createShell, type CableType, type Device, type Shell } from '@ccna-sim/engine';
 
 export type DeviceKind = Device['kind'];
 /** What the toolbar can add: every device kind, plus a laptop (a PC with Wi-Fi). */
@@ -126,6 +126,9 @@ interface NetworkState {
   load: (topology: Topology, positions: Map<string, XY>) => void;
   addDevice: (kind: PaletteKind, at?: XY) => void;
   removeDevice: (id: string) => void;
+  /** The cable the next drag fits: `auto` picks the right one for the device pair. */
+  cable: 'auto' | CableType;
+  setCable: (cable: 'auto' | CableType) => void;
   connect: (aId: string, bId: string) => void;
   disconnect: (linkId: string) => void;
   move: (id: string, at: XY) => void;
@@ -184,8 +187,10 @@ export const useNetwork = create<NetworkState>((set, get) => ({
     shells.delete(id);
     set((s) => ({ version: s.version + 1, configVersion: s.configVersion + 1, selectedId: selectedId === id ? undefined : selectedId }));
   },
+  cable: 'auto',
+  setCable: (cable) => set({ cable }),
   connect: (aId, bId) => {
-    const { topology } = get();
+    const { topology, cable } = get();
     const a = topology.devices.get(aId);
     const b = topology.devices.get(bId);
     if (!a || !b || a === b) return;
@@ -194,7 +199,7 @@ export const useNetwork = create<NetworkState>((set, get) => ({
     const wireless = [a, b].find((d) => d instanceof Pc && d.wifi);
     if (wireless) return set({ error: `${wireless.hostname} has no cable port: open its console and join a WLAN with netsh wlan connect` });
     if (!pa || !pb) return set({ error: `${!pa ? a.hostname : b.hostname} has no free ports` });
-    topology.connect(pa, pb);
+    topology.connect(pa, pb, cable === 'auto' ? undefined : cable);
     topology.converge();
     set((s) => ({ version: s.version + 1, configVersion: s.configVersion + 1, error: undefined }));
   },

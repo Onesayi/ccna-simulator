@@ -6,7 +6,7 @@ const objective = (page: import('@playwright/test').Page, text: string) =>
 
 test('the catalog lists every lab by blueprint domain', async ({ page }) => {
   await page.goto('./#/labs');
-  await expect(page.locator('.lab-catalog .card')).toHaveCount(83);
+  await expect(page.locator('.lab-catalog .card')).toHaveCount(84);
   await expect(page.locator('.domain-head').first()).toContainText('1.0');
 });
 
@@ -214,4 +214,16 @@ test('configure replace rolls back a bad change, and a TCP timeout takes its tim
   await expect(terminal(page)).toContainText('Trying 10.2.2.100 ...');
   await expect(terminal(page)).not.toContainText('% Connection timed out');
   await expect(terminal(page)).toContainText('% Connection timed out; remote host not responding', { timeout: 6_000 });
+});
+
+test('a straight-through cable between switches stays down until Auto-MDIX is back on', async ({ page }) => {
+  await page.goto('./#/labs/cable-types');
+  const uplink = page.locator('.react-flow__edge.cable-straight.link-down');
+  await expect(uplink).toHaveCount(1);
+  await expect(uplink.locator('.port-light.down')).toHaveCount(2);
+  await expect(page.locator('.cable-legend')).toContainText('Crossover');
+  await openDevice(page, 'SW1');
+  await typeLines(page, 'enable', 'conf t', 'int g0/8', 'mdix auto', 'end');
+  await expect(objective(page, 'SW1 Gi0/8 is up')).toHaveClass(/pass/);
+  await expect(page.locator('.react-flow__edge.cable-straight.link-down')).toHaveCount(0);
 });

@@ -73,10 +73,10 @@ export class LabRun {
       this.byLabName.set(spec.hostname.toLowerCase(), d);
       this.positions.set(d.id, { x: spec.at[0], y: spec.at[1] });
     }
-    for (const [a, b] of lab.topology.links) {
+    for (const [a, b, cable] of lab.topology.links) {
       const [ha, ia] = endpoint(a);
       const [hb, ib] = endpoint(b);
-      this.topology.connect(this.device(ha).iface(ia), this.device(hb).iface(ib));
+      this.topology.connect(this.device(ha).iface(ia), this.device(hb).iface(ib), cable);
     }
     for (const spec of lab.topology.devices) {
       const d = this.device(spec.hostname);

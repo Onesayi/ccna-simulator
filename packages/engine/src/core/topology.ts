@@ -7,10 +7,34 @@ export const LINK_DELAY_MS = 1;
 
 let linkCounter = 0;
 
+/**
+ * Copper Ethernet cable wiring. Hosts and routers transmit on the pins switches receive on (MDI
+ * vs MDI-X), so unlike devices take a straight-through cable and like devices a crossover.
+ * Auto-MDIX on either end swaps the pairs itself, so the wrong cable only matters when both
+ * ends have it turned off (`no mdix auto`).
+ */
+export type CableType = 'straight' | 'crossover';
+
 export interface Link {
   id: string;
   a: Interface;
   b: Interface;
+  cable: CableType;
+}
+
+/** Which pin-out a port uses: switch ports are MDI-X, everything else (PCs, routers, APs) is MDI. */
+export function portWiring(i: Interface): 'mdi' | 'mdix' {
+  return i.device.kind === 'switch' ? 'mdix' : 'mdi';
+}
+
+/** The cable the textbook rule picks: like devices crossover, unlike devices straight-through. */
+export function correctCable(a: Interface, b: Interface): CableType {
+  return portWiring(a) === portWiring(b) ? 'crossover' : 'straight';
+}
+
+/** False when the pairs do not line up: the wrong cable and Auto-MDIX turned off at both ends. */
+export function cableWorks(link: Link): boolean {
+  return link.cable === correctCable(link.a, link.b) || link.a.mdix !== false || link.b.mdix !== false;
 }
 
 export interface TraceEntry {
@@ -64,11 +88,12 @@ export class Topology {
     this.devices.delete(device.id);
   }
 
-  connect(a: Interface, b: Interface): Link {
+  /** Cables two ports. With no `cable`, the right one for the device pair is used. */
+  connect(a: Interface, b: Interface, cable: CableType = correctCable(a, b)): Link {
     if (a.link || b.link) throw new Error('Interface already cabled');
     if (a.kind !== 'physical' || b.kind !== 'physical') throw new Error('Only physical ports take a cable');
     if (a.device === b.device) throw new Error('Cannot cable a device to itself');
-    const link: Link = { id: `link${++linkCounter}`, a, b };
+    const link: Link = { id: `link${++linkCounter}`, a, b, cable };
     a.link = link;
     b.link = link;
     this.links.push(link);

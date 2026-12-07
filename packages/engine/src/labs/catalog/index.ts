@@ -26,6 +26,7 @@ import { tcpLabs } from './tcp';
 /** Suggested study order: fundamentals, switching, routing, services, then the mixed troubleshooting and capstone labs. */
 const ORDER = [
   'router-basics',
+  'cable-types',
   'subnetting-hosts',
   'ipv6-addressing',
   'tcp-handshake',

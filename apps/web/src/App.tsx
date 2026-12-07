@@ -29,7 +29,7 @@ function go(hash: string) {
 
 export function App() {
   // Subscribing to `version` re-renders the header and console bar after CLI changes (hostname etc).
-  const { topology, selectedId, error, capture, addDevice, removeDevice, loadDemo, clear, openCapture, closeCapture, sendBreak } = useNetwork();
+  const { topology, selectedId, error, capture, cable, setCable, addDevice, removeDevice, loadDemo, clear, openCapture, closeCapture, sendBreak } = useNetwork();
   useNetwork((s) => s.version);
   const { run, start, exit } = useStudy();
   const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
@@ -103,6 +103,14 @@ export function App() {
             <button className="add-device" onClick={() => addDevice('ap')}>
               <DeviceIcon kind="ap" size={22} /> + AP
             </button>
+            <label className="cable-pick" title="The cable a drag between two devices fits">
+              Cable
+              <select value={cable} onChange={(e) => setCable(e.target.value as typeof cable)}>
+                <option value="auto">Automatic</option>
+                <option value="straight">Straight-through</option>
+                <option value="crossover">Crossover</option>
+              </select>
+            </label>
             <span className="sep" />
             <button onClick={loadDemo}>Load demo</button>
             <button onClick={() => window.confirm('Start from an empty canvas?') && clear()}>Clear</button>

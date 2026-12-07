@@ -333,6 +333,7 @@ function specIcon(d: LabPbq['topology']['devices'][number]): IconKind {
 /** The lab topology as a diagram: click a device to open its console. */
 function Diagram({ q, active, onPick }: { q: LabPbq; active: string; onPick: (hostname: string) => void }) {
   const at = new Map(q.topology.devices.map((d) => [d.hostname, d.at]));
+  const kinds = new Map(q.topology.devices.map((d) => [d.hostname, d.kind]));
   const xs = q.topology.devices.map((d) => d.at[0]);
   const ys = q.topology.devices.map((d) => d.at[1]);
   const pad = 60;
@@ -342,9 +343,12 @@ function Diagram({ q, active, onPick }: { q: LabPbq; active: string; onPick: (ho
   const h = Math.max(...ys) - minY + pad;
   return (
     <svg className="pbq-diagram" viewBox={`${minX} ${minY} ${w} ${h}`} role="group" aria-label="Topology">
-      {q.topology.links.map(([l, r]) => {
+      {q.topology.links.map(([l, r, fitted]) => {
         const [ha, ia] = l.split(' ');
         const [hb, ib] = r.split(' ');
+        // Like devices (switch to switch, router to PC) take a crossover, drawn dashed.
+        const isSwitch = (h: string | undefined) => kinds.get(h!) === 'switch';
+        const cable = fitted ?? (isSwitch(ha) === isSwitch(hb) ? 'crossover' : 'straight');
         const A = at.get(ha!)!;
         const B = at.get(hb!)!;
         // Port names sit a fixed distance from each device, clear of its symbol and name.
@@ -366,7 +370,9 @@ function Diagram({ q, active, onPick }: { q: LabPbq; active: string; onPick: (ho
         const [bx, by] = lerp(1 - t);
         return (
           <g key={`${l}-${r}`}>
-            <line x1={A[0]} y1={A[1]} x2={B[0]} y2={B[1]} className="pbq-link" />
+            <line x1={A[0]} y1={A[1]} x2={B[0]} y2={B[1]} className={`pbq-link ${cable}`}>
+              <title>{cable === 'crossover' ? 'Crossover cable' : 'Straight-through cable'}</title>
+            </line>
             {port(ax, ay, ia)}
             {port(bx, by, ib)}
           </g>

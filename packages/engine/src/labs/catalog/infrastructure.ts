@@ -252,4 +252,63 @@ Use the addressing table as the source of truth. Start from the PCs and work out
     },
     debrief: 'The four faults: SW1 Gi0/1 in VLAN 100 instead of 10, the wrong gateway on PC2, R2 Gi0/1 left shut down, and no route on R2 back to 192.168.20.0/24. Working outwards from the host, one layer at a time, finds each one quickly.',
   },
+  {
+    id: 'cable-types',
+    title: 'Pick the right Ethernet cable',
+    domain: '1.0',
+    blueprint: ['1.3'],
+    kind: 'troubleshoot',
+    difficulty: 1,
+    summary: 'Two switches joined by the wrong cable stay down once Auto-MDIX is turned off. Work out why and bring the link up.',
+    briefing: `A contractor joined two closet switches with a spare patch lead and also "hardened" both uplinks with \`no mdix auto\`. Now PC1 cannot reach PC2.
+
+On the canvas a **solid** line is a straight-through cable and a **dashed** line is a crossover; the light at each end shows the port state.
+
+- Work out which cable two switches need, and which one is fitted
+- Bring the SW1 to SW2 link up **without recabling**
+- Prove PC1 can reach PC2`,
+    addressing: [
+      { device: 'PC1', interface: 'Eth0', address: '192.168.1.10/24' },
+      { device: 'PC2', interface: 'Eth0', address: '192.168.1.20/24' },
+    ],
+    topology: {
+      devices: [
+        { hostname: 'SW1', kind: 'switch', at: [0, 0], config: `conf t
+          int g0/8
+          no mdix auto` },
+        { hostname: 'SW2', kind: 'switch', at: [320, 0], config: `conf t
+          int g0/8
+          no mdix auto` },
+        { hostname: 'PC1', kind: 'pc', at: [0, 200], ip: '192.168.1.10/24' },
+        { hostname: 'PC2', kind: 'pc', at: [320, 200], ip: '192.168.1.20/24' },
+      ],
+      links: [
+        ['SW1 Gi0/8', 'SW2 Gi0/8', 'straight'],
+        ['PC1 Eth0', 'SW1 Gi0/1'],
+        ['PC2 Eth0', 'SW2 Gi0/1'],
+      ],
+    },
+    objectives: [
+      {
+        text: 'Name the cable two switches need',
+        check: {
+          type: 'quiz',
+          question: 'Without Auto-MDIX, which cable joins two switches?',
+          options: ['Crossover', 'Straight-through', 'Rollover', 'Serial DCE'],
+          answer: 0,
+          explain: 'Both switch ports are MDI-X: they transmit on the pairs the other one also transmits on. Like devices need a crossover; unlike devices (PC to switch, router to switch) take a straight-through.',
+        },
+      },
+      { text: 'SW1 Gi0/8 is up', check: { type: 'interfaceUp', device: 'SW1', interface: 'Gi0/8' }, hint: '`show interfaces status` says notconnect even though both ends are enabled. Auto-MDIX on just one end fixes the pairs: `interface g0/8`, then `mdix auto`.' },
+      { text: 'PC1 can ping PC2', check: { type: 'ping', from: 'PC1', to: '192.168.1.20', expect: 'success' } },
+    ],
+    solution: {
+      SW1: `enable
+        conf t
+        int g0/8
+        mdix auto
+        end`,
+    },
+    debrief: 'Switches are MDI-X and hosts and routers are MDI, so like devices take a crossover and unlike devices a straight-through. Auto-MDIX, on by default on modern switch ports, swaps the pairs itself, so the cable only matters when both ends have it turned off. Packet Tracer draws crossovers dashed for the same reason: it is the first thing to check on a link that stays down.',
+  },
 ];

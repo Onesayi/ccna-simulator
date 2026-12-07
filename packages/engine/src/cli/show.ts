@@ -332,6 +332,7 @@ export function runningConfig(d: Device & IpDevice): string {
       if (g.loadBalancing !== 'round-robin') out.push(` glbp ${g.group} load-balancing ${g.loadBalancing}`);
     }
     if (i.cdp === false) out.push(' no cdp enable');
+    if (i.mdix === false) out.push(' no mdix auto');
     if (i.lldp?.transmit === false) out.push(' no lldp transmit');
     if (i.lldp?.receive === false) out.push(' no lldp receive');
     if (!i.adminUp) out.push(' shutdown');
