@@ -44,6 +44,27 @@ The **Exam** tab runs timed multiple-choice exams from a bank of 208 original qu
 
 ![Practice exam results: score out of 1000, a breakdown by domain, labs to practise and a review of missed questions](docs/img/exam-results.png)
 
+### PBQ trainer
+
+The **PBQ** tab practises performance-based questions: hands-on items scored with partial credit, one point for every slot, blank, position, requirement or question. 31 original PBQs cover all five domains in five formats:
+
+| Format | What you do | Examples |
+| --- | --- | --- |
+| Drag and drop | Drag terms into slots, or click to pick up and click to place. Distractors included | DNS record types, Rapid PVST+ roles and guards, Layer 2 attacks and defenses |
+| Ordering | Put the steps of a process in order | How spanning tree builds the tree, the life of a packet, syslog levels |
+| Categorize | Sort items into buckets | IPv6 address types, CDP or LLDP, HSRP or VRRP, management approaches |
+| Fill in the table | Type answers into a table. Equivalent forms count: `/26` or `255.255.255.192`, any valid IPv6 spelling | Subnetting, VLSM planning, EUI-64, wildcard masks, reading syslog messages |
+| CLI simulation | Configure or troubleshoot a live network from the real IOS console, then answer questions on what you found. Graded by the same checks as the labs | VLANs and trunks, LACP, OSPF, floating statics, HSRP status, NAT/PAT, ACLs, SSH, DHCP |
+
+- **Practice with instant feedback.** Check an answer to see each point marked, the correct answer and the reason under every miss, plus links to the labs that practise the topic.
+- **Spaced repetition.** Every question sits in a Leitner box: perfect scores come back in 1, 3, 7, 16 and 35 days, anything under 70% is due again straight away. **Smart practice** draws 10 questions weighted toward new, weak and due ones, spread across domains.
+- **Test-centre mode.** A deliberately plain exam screen with no titles or hints, **Mark for review**, a **Time remaining** countdown and an **Item review** screen (Unseen, Incomplete, Complete). Choose 3 to 8 PBQs at 3 to 8 minutes each; the score is out of 1000 with results by domain and a **Practise** button for every objective that lost points.
+- **Mastery by domain** and a filterable question bank on the home page, all saved in the browser.
+
+![The PBQ trainer home page: progress, study modes and mastery by domain](docs/img/pbq-home.png)
+
+![A CLI simulation PBQ: the topology, requirements and questions beside a live IOS console, checked with partial credit](docs/img/pbq-lab.png)
+
 <details>
 <summary>All 83 labs</summary>
 
@@ -209,8 +230,8 @@ Some decisions worth calling out:
 
 | Layer | Tool | What it covers |
 | --- | --- | --- |
-| Engine | Vitest | over 1,000 specs written as small labs: switching, trunks, spanning tree, EtherChannel, port security, HSRP, VRRP, GLBP, storm control, RA guard, QoS, file transfers, DHCP snooping, Dynamic ARP Inspection, IP Source Guard, packet capture, SSH, AAA, SNMP, RESTCONF, NETCONF, Ansible, DNS, TCP connections, the configuration archive and configure replace, wireless, NTP, CDP/LLDP, IPv4 and IPv6 routing, the IOS CLI, the PC prompt, the scheduler, the practice exam's drawing and scoring, a well-formedness check on every exam question, and every lab in the catalog. Coverage is enforced in CI (95% of lines). |
-| App | Playwright | The production build in Chromium: the demo network, pinging across routers, the IOS console, adding and deleting devices, the packet capture panel, building a WLAN in the controller GUI, configuring a router over NETCONF, rolling back with configure replace, a TCP connection timing out, completing a lab end to end, hints, solutions and deep links, and a practice exam from start to results, including a reload and the clock running out. |
+| Engine | Vitest | over 1,000 specs written as small labs: switching, trunks, spanning tree, EtherChannel, port security, HSRP, VRRP, GLBP, storm control, RA guard, QoS, file transfers, DHCP snooping, Dynamic ARP Inspection, IP Source Guard, packet capture, SSH, AAA, SNMP, RESTCONF, NETCONF, Ansible, DNS, TCP connections, the configuration archive and configure replace, wireless, NTP, CDP/LLDP, IPv4 and IPv6 routing, the IOS CLI, the PC prompt, the scheduler, the practice exam's drawing and scoring, a well-formedness check on every exam question, every PBQ scoring 100% with its model answer (CLI simulations typed through the real console), PBQ scoring, spaced repetition and exam drawing, and every lab in the catalog. Coverage is enforced in CI (95% of lines). |
+| App | Playwright | The production build in Chromium: the demo network, pinging across routers, the IOS console, adding and deleting devices, the packet capture panel, building a WLAN in the controller GUI, configuring a router over NETCONF, rolling back with configure replace, a TCP connection timing out, completing a lab end to end, hints, solutions and deep links, a practice exam from start to results, including a reload and the clock running out, and the PBQ trainer: drag and drop with partial credit, a CLI simulation graded by the live network, and a test-centre exam with mark for review and item review. |
 
 ```bash
 npm test              # engine unit tests
@@ -241,8 +262,9 @@ packages/engine   Simulation engine: pure TypeScript, no DOM, fully unit-tested
   src/labs        Lab format, grader checks, LabRun, progress tracking, and the lab catalog
   src/capture     Frame dissection and display filters for the packet capture panel
   src/exam        Practice exam question bank, weighted drawing, scoring and attempt history
+  src/pbq         PBQ formats, partial-credit scoring, spaced repetition, the PBQ exam and the PBQ bank
   test/           Vitest specs, written as small labs
-apps/web          React + Vite front end: canvas, console, lab catalog and lab sheet, practice exam, state stores
+apps/web          React + Vite front end: canvas, console, lab catalog and lab sheet, practice exam, PBQ trainer, state stores
   e2e/            Playwright specs and the screenshot generator
 docs/             Design doc, architecture notes and README images
 ```
@@ -261,7 +283,7 @@ Add the lab's id to the order in `catalog/index.ts` and `npm test` will prove it
 
 ## Roadmap
 
-Delivered so far: IPv6, Rapid PVST+, FHRP, EtherChannel, port security, DHCP snooping, Dynamic ARP Inspection, IP Source Guard, NTP, SSH, AAA, SNMP, RESTCONF, NETCONF, Ansible, wireless, the packet capture panel, VRRP/GLBP, storm control, RA guard, QoS (with real congestion), file transfer, the practice exam, Tab completion, DNS, reload with ROMMON password recovery, TCP congestion control in the traffic generator, TCP connections (handshake, teardown, retransmission and timeouts), and the configuration archive with configure replace. See [docs/design.md](docs/design.md) for what is simplified.
+Delivered so far: IPv6, Rapid PVST+, FHRP, EtherChannel, port security, DHCP snooping, Dynamic ARP Inspection, IP Source Guard, NTP, SSH, AAA, SNMP, RESTCONF, NETCONF, Ansible, wireless, the packet capture panel, VRRP/GLBP, storm control, RA guard, QoS (with real congestion), file transfer, the practice exam, the PBQ trainer, Tab completion, DNS, reload with ROMMON password recovery, TCP congestion control in the traffic generator, TCP connections (handshake, teardown, retransmission and timeouts), and the configuration archive with configure replace. See [docs/design.md](docs/design.md) for what is simplified.
 
 ## License
 

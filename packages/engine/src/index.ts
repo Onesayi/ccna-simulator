@@ -67,3 +67,4 @@ export * from './cli/commands-reload';
 export * from './cli/commands-tcp';
 export * from './services/archive';
 export * from './cli/commands-archive';
+export * from './pbq';

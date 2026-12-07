@@ -59,7 +59,7 @@ button.primary:hover { background: #1d4ed8; }
 .tabs button { border: 0; background: none; padding: 4px 12px; }
 .tabs button.active { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px #0002; font-weight: 600; }
 .layout.lab { grid-template: auto 1fr / 380px 1fr 520px; }
-.layout.catalog, .layout.exam { grid-template: auto 1fr / 1fr; }
+.layout.catalog, .layout.exam, .layout.pbq { grid-template: auto 1fr / 1fr; }
 .catalog-wrap { overflow: auto; min-height: 0; }
 .lab-panel { overflow: auto; min-height: 0; border-right: 1px solid var(--border); background: var(--panel); }
 @media (max-width: 1280px) { .layout.lab { grid-template: auto 1fr / 340px 1fr 420px; } }
