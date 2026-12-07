@@ -35,7 +35,7 @@ header { flex-wrap: wrap; }
 .console .empty code { color: #c9d1d9; }
 .device-node { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 14px; min-width: 90px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); color: var(--text); font-size: 13px; }
 .device-node.selected { border-color: #3b82f6; box-shadow: 0 0 0 2px #3b82f633; }
-.device-node .icon { font-size: 22px; line-height: 1; }
+.device-node .icon { display: block; margin-bottom: 2px; }
 .device-node .name { font-weight: 600; }
 .device-node .addr { color: var(--muted); font-size: 11px; font-family: ui-monospace, Menlo, monospace; }
 .device-node .react-flow__handle { width: 8px; height: 8px; background: var(--muted); opacity: 0.5; }
@@ -238,3 +238,26 @@ header button.active { background: #2563eb; border-color: #2563eb; color: #fff; 
 .review-options li.correct::before { content: '✓ '; color: #22a06b; font-weight: 700; }
 .lab-links { color: var(--muted); }
 @media (max-width: 760px) { .exam-body { grid-template-columns: 1fr; } .score-card .actions { margin-left: 0; } }
+
+/* Device symbols (components/DeviceIcon.tsx): classic diagram blue that reads on light and dark backgrounds. */
+.device-icon { overflow: visible; flex: none; }
+.device-icon .ico-top { fill: #5aa9ec; }
+.device-icon .ico-front { fill: #1f6fb8; }
+.device-icon .ico-side { fill: #16548f; }
+.device-icon .ico-top, .device-icon .ico-front, .device-icon .ico-side { stroke: #0c3a66; stroke-width: 0.8; stroke-linejoin: round; }
+.device-icon .ico-arrows polygon { fill: #fff; }
+.device-icon .ico-screen { fill: #dbeeff; }
+.device-icon .ico-key, .device-icon .ico-bays { fill: #0c3a66; }
+.device-icon .ico-bays circle { fill: #4ade80; }
+.device-icon .ico-led { fill: #4ade80; }
+.device-icon .ico-waves path { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; }
+.device-icon .ico-waves circle { fill: #fff; }
+.device-icon .ico-waves.on-bg path { stroke: #3b8fdb; stroke-width: 2.6; }
+.device-icon .ico-mortar path { fill: none; stroke: #bcdcfa; stroke-width: 1.2; }
+.device-icon .ico-cloud { fill: #dbeafe; stroke: #5aa9ec; stroke-width: 2; }
+@media (prefers-color-scheme: dark) {
+  .device-icon .ico-top, .device-icon .ico-front, .device-icon .ico-side { stroke: #9ccdf7; stroke-opacity: 0.45; }
+  .device-icon .ico-waves.on-bg path { stroke: #7cc0f5; }
+  .device-icon .ico-cloud { fill: #1e3a5f; stroke: #7cc0f5; }
+}
+.toolbar .add-device { display: inline-flex; align-items: center; gap: 4px; }

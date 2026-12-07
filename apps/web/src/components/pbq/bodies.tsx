@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { createShell, type Device, type LabPbq, type PbqAttempt, type PbqMark, type Shell } from '@ccna-sim/engine';
+import { DeviceIcon, type IconKind } from '../DeviceIcon';
 import { DeviceTerminal } from '../DeviceTerminal';
 import { Inline } from '../RichText';
 import { usePbq } from '../../state/pbq';
@@ -322,7 +323,12 @@ export function FillBody({ a, marks, exam }: BodyProps) {
   );
 }
 
-const ICON: Record<string, string> = { router: '⛁', switch: '⇄', pc: '▭', server: '▤', wlc: '⌬', ap: '◉' };
+/** The symbol for a lab device spec: a PC with a radio is a laptop, a switch set up with `ip routing` is multilayer. */
+function specIcon(d: LabPbq['topology']['devices'][number]): IconKind {
+  if (d.kind === 'pc' && d.wireless) return 'laptop';
+  if (d.kind === 'switch' && /^\s*ip routing\s*$/m.test(d.config ?? '')) return 'l3switch';
+  return d.kind;
+}
 
 /** The lab topology as a diagram: click a device to open its console. */
 function Diagram({ q, active, onPick }: { q: LabPbq; active: string; onPick: (hostname: string) => void }) {
@@ -341,18 +347,28 @@ function Diagram({ q, active, onPick }: { q: LabPbq; active: string; onPick: (ho
         const [hb, ib] = r.split(' ');
         const A = at.get(ha!)!;
         const B = at.get(hb!)!;
-        const lerp = (t: number) => [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t];
-        const [ax, ay] = lerp(0.22);
-        const [bx, by] = lerp(0.78);
+        // Port names sit a fixed distance from each device, clear of its symbol and name.
+        const len = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1;
+        const flat = Math.abs(B[0] - A[0]) >= Math.abs(B[1] - A[1]);
+        const t = Math.min(0.45, (flat ? 66 : 56) / len);
+        const lerp = (k: number) => [A[0] + (B[0] - A[0]) * k, A[1] + (B[1] - A[1]) * k] as const;
+        const port = (x: number, y: number, name: string | undefined) =>
+          flat ? (
+            <text x={x} y={y - 6} className="pbq-port">
+              {name}
+            </text>
+          ) : (
+            <text x={x + 6} y={y + 4} className="pbq-port side">
+              {name}
+            </text>
+          );
+        const [ax, ay] = lerp(t);
+        const [bx, by] = lerp(1 - t);
         return (
           <g key={`${l}-${r}`}>
             <line x1={A[0]} y1={A[1]} x2={B[0]} y2={B[1]} className="pbq-link" />
-            <text x={ax} y={ay! - 6} className="pbq-port">
-              {ia}
-            </text>
-            <text x={bx} y={by! - 6} className="pbq-port">
-              {ib}
-            </text>
+            {port(ax, ay, ia)}
+            {port(bx, by, ib)}
           </g>
         );
       })}
@@ -367,11 +383,9 @@ function Diagram({ q, active, onPick }: { q: LabPbq; active: string; onPick: (ho
           onClick={() => onPick(d.hostname)}
           onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onPick(d.hostname)}
         >
-          <rect x={-42} y={-22} width={84} height={44} rx={10} />
-          <text y={-2} className="icon">
-            {ICON[d.kind] ?? '■'}
-          </text>
-          <text y={14} className="name">
+          <rect x={-40} y={-30} width={80} height={66} rx={10} />
+          <DeviceIcon kind={specIcon(d)} size={56} x={-28} y={-27} />
+          <text y={28} className="name">
             {d.hostname}
           </text>
         </g>

@@ -44,12 +44,14 @@
 .pbq-stats div { border: 1px solid #ffffff1f; background: #ffffff08; border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column; }
 .pbq-stats strong { font-size: 20px; color: #fff; }
 .pbq-stats span { font-size: 12px; color: #94a3b8; }
-.pbq-hero-art { width: 100%; max-height: 260px; }
+.pbq-hero-art { width: 100%; max-height: 290px; }
 .pbq-hero-art .traces path { fill: none; stroke: #38bdf8; stroke-width: 2; opacity: 0.7; }
 .pbq-hero-art .traces path.dim { stroke: #a78bfa; opacity: 0.45; stroke-dasharray: 4 5; }
-.pbq-hero-art .dev rect { fill: #0f172a; stroke: #38bdf8; stroke-width: 1.5; }
-.pbq-hero-art .dev rect.core { stroke: url(#pbq-glow); stroke-width: 2.5; fill: #111c35; }
+.pbq-hero-art .device-icon { filter: drop-shadow(0 4px 10px #0284c766); }
+.pbq-hero-art .device-icon .ico-top, .pbq-hero-art .device-icon .ico-front, .pbq-hero-art .device-icon .ico-side { stroke: #bae6fd; stroke-opacity: 0.5; }
+.pbq-hero-art .device-icon .ico-cloud { fill: #1e3a8a; stroke: #7dd3fc; }
 .pbq-hero-art text { fill: #e2e8f0; font: 600 13px ui-monospace, Menlo, monospace; text-anchor: middle; }
+.pbq-hero-art .dev text { paint-order: stroke; stroke: #14234f; stroke-width: 7px; stroke-linejoin: round; }
 .pbq-hero-art text.sub { font-size: 10px; fill: #94a3b8; }
 .pbq-hero-art .term rect { fill: #020617; stroke: #334155; }
 .pbq-hero-art .term text { text-anchor: start; font-size: 11px; fill: #86efac; font-weight: 400; }
@@ -180,14 +182,14 @@
 .pbq-diagram { width: 100%; max-height: 280px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
 .pbq-link { stroke: #64748b; stroke-width: 2; }
 .pbq-port { font: 10px ui-monospace, Menlo, monospace; fill: var(--muted); text-anchor: middle; }
+.pbq-port.side { text-anchor: start; }
 .pbq-node { cursor: pointer; }
-.pbq-node rect { fill: var(--panel); stroke: var(--border); stroke-width: 1.5; }
-.pbq-node.router rect { stroke: #0ea5e9; }
-.pbq-node.switch rect { stroke: #8b5cf6; }
-.pbq-node.active rect { stroke-width: 3; fill: #0ea5e91f; }
-.pbq-node text { text-anchor: middle; fill: var(--text); }
-.pbq-node .icon { font-size: 14px; fill: var(--muted); }
-.pbq-node .name { font: 600 12px system-ui, sans-serif; }
+.pbq-node > rect { fill: transparent; stroke: transparent; stroke-width: 1.5; }
+.pbq-node:hover > rect, .pbq-node:focus-visible > rect { stroke: var(--border); fill: #0ea5e90f; }
+.pbq-node.active > rect { stroke: #0ea5e9; stroke-width: 2.5; fill: #0ea5e91f; }
+.pbq-node:focus { outline: none; }
+.pbq-node > text { text-anchor: middle; fill: var(--text); }
+.pbq-node .name { font: 600 12px system-ui, sans-serif; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; }
 .pbq-addressing summary { cursor: pointer; font-weight: 600; }
 .pbq-addressing table { border-collapse: collapse; font-size: 12px; margin-top: 6px; }
 .pbq-addressing td { padding: 2px 10px 2px 0; }

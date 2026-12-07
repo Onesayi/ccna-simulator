@@ -12,12 +12,7 @@ import {
 } from '@xyflow/react';
 import { LightweightAp, Pc, Switch, WirelessController, shortName, type Device, type Interface } from '@ccna-sim/engine';
 import { useNetwork } from '../state/network';
-
-const ICON: Record<Device['kind'], string> = { pc: '🖥️', server: '🗄️', switch: '🔀', router: '📡', wlc: '🎛️', ap: '📶' };
-
-function icon(d: Device): string {
-  return d instanceof Pc && d.wifi ? '💻' : ICON[d.kind];
-}
+import { DeviceIcon, ICON_LABEL, iconKindOf } from './DeviceIcon';
 
 /** The small grey line under a node's name. */
 function subtitle(d: Device): string | undefined {
@@ -37,13 +32,14 @@ type DeviceNode = Node<{ device: Device }, 'device'>;
 function DeviceNodeView({ data, selected }: NodeProps<DeviceNode>) {
   const d = data.device;
   const sub = subtitle(d);
+  const kind = iconKindOf(d);
   return (
-    <div className={`device-node ${d.kind}${selected ? ' selected' : ''}`}>
+    <div className={`device-node ${d.kind}${selected ? ' selected' : ''}`} title={ICON_LABEL[kind]}>
       <Handle type="source" position={Position.Top} id="t" />
       <Handle type="source" position={Position.Bottom} id="b" />
       <Handle type="source" position={Position.Left} id="l" />
       <Handle type="source" position={Position.Right} id="r" />
-      <span className="icon">{icon(d)}</span>
+      <DeviceIcon kind={kind} size={52} className="icon" />
       <span className="name">{d.hostname}</span>
       {sub && <span className="addr">{sub}</span>}
     </div>
