@@ -9,6 +9,7 @@ import { WlcPanel } from './components/WlcPanel';
 import { ExamView } from './components/ExamView';
 import { PbqView } from './components/pbq/PbqView';
 import { useNetwork } from './state/network';
+import { DeviceIcon } from './components/DeviceIcon';
 import { useStudy } from './state/study';
 
 /** Routes: "" is the sandbox, "#/labs" the catalog, "#/labs/<id>" one lab, "#/exam" the practice exam, "#/pbq" the PBQ trainer. Links can be shared. */
@@ -81,13 +82,27 @@ export function App() {
         </nav>
         {route.view === 'sandbox' && (
           <div className="toolbar" role="toolbar" aria-label="Topology">
-            <button onClick={() => addDevice('router')}>+ Router</button>
-            <button onClick={() => addDevice('switch')}>+ Switch</button>
-            <button onClick={() => addDevice('pc')}>+ PC</button>
-            <button onClick={() => addDevice('laptop')}>+ Laptop</button>
-            <button onClick={() => addDevice('server')}>+ Server</button>
-            <button onClick={() => addDevice('wlc')}>+ WLC</button>
-            <button onClick={() => addDevice('ap')}>+ AP</button>
+            <button className="add-device" onClick={() => addDevice('router')}>
+              <DeviceIcon kind="router" size={22} /> + Router
+            </button>
+            <button className="add-device" onClick={() => addDevice('switch')}>
+              <DeviceIcon kind="switch" size={22} /> + Switch
+            </button>
+            <button className="add-device" onClick={() => addDevice('pc')}>
+              <DeviceIcon kind="pc" size={22} /> + PC
+            </button>
+            <button className="add-device" onClick={() => addDevice('laptop')}>
+              <DeviceIcon kind="laptop" size={22} /> + Laptop
+            </button>
+            <button className="add-device" onClick={() => addDevice('server')}>
+              <DeviceIcon kind="server" size={22} /> + Server
+            </button>
+            <button className="add-device" onClick={() => addDevice('wlc')}>
+              <DeviceIcon kind="wlc" size={22} /> + WLC
+            </button>
+            <button className="add-device" onClick={() => addDevice('ap')}>
+              <DeviceIcon kind="ap" size={22} /> + AP
+            </button>
             <span className="sep" />
             <button onClick={loadDemo}>Load demo</button>
             <button onClick={() => window.confirm('Start from an empty canvas?') && clear()}>Clear</button>

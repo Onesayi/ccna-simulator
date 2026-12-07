@@ -17,6 +17,7 @@ import {
   type PbqType,
 } from '@ccna-sim/engine';
 import { Inline, RichText } from '../RichText';
+import { DeviceIcon, type IconKind } from '../DeviceIcon';
 import { questionsFor, usePbq, type PbqSession } from '../../state/pbq';
 import { Body } from './bodies';
 import './pbq.css';
@@ -35,45 +36,46 @@ const STATUS_LABEL: Record<PbqStatus, string> = { new: 'New', weak: 'Weak', due:
 
 /** Decorative hero art: a small campus network with a console, drawn for this project. */
 function HeroArt() {
+  // Each device: symbol, label, and the top-left corner of its 64 x 48 icon box.
+  const devices: [IconKind, string, number, number][] = [
+    ['cloud', 'WAN', 178, 0],
+    ['router', 'R1', 40, 14],
+    ['router', 'R2', 316, 14],
+    ['l3switch', 'CORE', 178, 92],
+    ['switch', 'SW1', 70, 176],
+    ['switch', 'SW2', 286, 176],
+  ];
   return (
-    <svg className="pbq-hero-art" viewBox="0 0 420 260" aria-hidden>
-      <defs>
-        <linearGradient id="pbq-glow" x1="0" x2="1">
-          <stop offset="0" stopColor="#38bdf8" />
-          <stop offset="1" stopColor="#a78bfa" />
-        </linearGradient>
-      </defs>
+    <svg className="pbq-hero-art" viewBox="0 0 420 290" aria-hidden>
       <g className="traces">
-        <path d="M110 60 H150 V122 H180" />
-        <path d="M310 60 H270 V122 H260" />
-        <path d="M220 144 V200 H160" />
-        <path d="M220 144 V200 H280" />
-        <path d="M70 82 V200 H80" className="dim" />
+        <path d="M104 38 H140 V22 H182" />
+        <path d="M238 22 H280 V38 H316" />
+        <path d="M72 58 V116 H180" />
+        <path d="M348 58 V116 H240" />
+        <path d="M210 140 V160 H102 V182" />
+        <path d="M210 140 V160 H318 V182" />
+        <path d="M134 202 H286" className="dim" />
       </g>
-      <g className="dev">
-        <rect x="30" y="38" width="80" height="44" rx="8" />
-        <text x="70" y="65">R1</text>
-        <rect x="310" y="38" width="80" height="44" rx="8" />
-        <text x="350" y="65">R2</text>
-        <rect x="180" y="100" width="80" height="44" rx="8" className="core" />
-        <text x="220" y="122">CCNA</text>
-        <text x="220" y="136" className="sub">
-          200-301
-        </text>
-        <rect x="80" y="182" width="80" height="36" rx="8" />
-        <text x="120" y="205">SW1</text>
-        <rect x="280" y="182" width="80" height="36" rx="8" />
-        <text x="320" y="205">SW2</text>
-      </g>
+      {devices.map(([kind, label, x, y]) => (
+        <g key={label} className="dev">
+          <DeviceIcon kind={kind} size={64} x={x} y={y} />
+          <text x={x + 32} y={y + 62}>
+            {label}
+          </text>
+        </g>
+      ))}
+      <text x="210" y="195" className="sub">
+        STP blocks SW1 ⇄ SW2
+      </text>
       <g className="term">
-        <rect x="262" y="226" width="150" height="30" rx="5" />
-        <text x="270" y="245">R1# show ip route▌</text>
+        <rect x="262" y="256" width="150" height="30" rx="5" />
+        <text x="270" y="275">R1# show ip route▌</text>
       </g>
       <circle className="pulse" r="4">
-        <animateMotion dur="3.2s" repeatCount="indefinite" path="M110 60 H150 V122 H180" />
+        <animateMotion dur="3.2s" repeatCount="indefinite" path="M72 58 V116 H180" />
       </circle>
       <circle className="pulse b" r="4">
-        <animateMotion dur="2.6s" repeatCount="indefinite" path="M220 144 V200 H280" />
+        <animateMotion dur="2.6s" repeatCount="indefinite" path="M210 140 V160 H318 V182" />
       </circle>
     </svg>
   );
