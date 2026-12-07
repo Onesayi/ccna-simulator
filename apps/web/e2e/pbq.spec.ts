@@ -35,6 +35,11 @@ test('a CLI simulation is graded by the live network', async ({ page }) => {
     await page.keyboard.press('Enter');
   }
   await expect(page.locator('.pbq-lab-console .xterm-rows')).toContainText('FULL');
+  // Switching to another console tab and back keeps R3's screen.
+  await page.getByRole('tab', { name: 'R1' }).click();
+  await expect(page.locator('.pbq-lab-console .xterm-rows')).toContainText('Connected to R1');
+  await page.getByRole('tab', { name: 'R3' }).click();
+  await expect(page.locator('.pbq-lab-console .xterm-rows')).toContainText('FULL');
   await page.getByLabel("R3's route to 192.168.1.0/24 shows [110/2]. What is the 2?").selectOption({ index: 2 });
   await page.getByRole('button', { name: 'Check answer' }).click();
   await expect(page.getByRole('status')).toContainText('6 / 7 correct');
